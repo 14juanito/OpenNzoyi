@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 from agents.evaluation import compute_reward
 from agents.noise_governor import NoiseGovernor
+from agents.oast_agent import OASTAgent
 from agents.planner import Intent
 from gates.approvals import GLOBAL_APPROVALS
 from gates.budget import Budget
@@ -32,6 +33,7 @@ from graph.assets import AssetGraph
 from graph.exploration import ExplorationGraph
 from knowledge.tool_signatures import attack_techniques
 from agents.workers.agents import agent_for
+from enrichment.cve import GLOBAL_ENRICHER
 from tools.registry import ToolRegistry
 
 _CORE_DIR = Path(__file__).resolve().parent.parent.parent / "nzoyi-core"
@@ -91,6 +93,7 @@ class Dispatcher:
         self.budget = budget
         self.evidence = evidence_store
         self.governor = governor or NoiseGovernor(profile)
+        self.oast = OASTAgent()
         rules = approval_rules if approval_rules is not None else GLOBAL_RULES.as_approval_rules()
         self.interception = InterceptionGate(rules, mode=interception_mode)
         self.scope_gate = ScopeGate(
@@ -190,11 +193,21 @@ class Dispatcher:
             last_delay = self.governor.clamp_delay(decision["delay"])
             if self.budget is not None:
                 self.budget.charge(turns=1)
+            # OAST: give blind-vuln tools a callback URL to confirm out-of-band.
+            oast_token = None
+            run_kwargs = dict(intent.params)
+            if getattr(tool, "uses_oast", False):
+                oast_token, oast_url = self.oast.probe(
+                    {"phase": intent.phase, "target": intent.target, "tool": tool.name})
+                run_kwargs["oast_url"] = oast_url
             result = await tool.run(
                 intent.target, timing=decision["timing"], frag=decision["frag"],
-                delay=last_delay, **intent.params,
+                delay=last_delay, **run_kwargs,
             )
-            f, fi, gain = self._write_back(intent, tool.name, result)
+            oast_confirmed = bool(oast_token and self.oast.confirm(oast_token))
+            f, fi, gain = self._write_back(
+                intent, tool.name, result,
+                oast_token=oast_token, oast_confirmed=oast_confirmed)
             reward = compute_reward(result, objective_gain=gain)
             self.rl.update(self.task_id, state, ah, reward.value, dict(state))
             tot_facts += f
@@ -253,7 +266,9 @@ class Dispatcher:
         self.evidence.link_finding(ev.id, finding_node_id)
         return ev.id
 
-    def _write_back(self, intent: Intent, tool_name: str, result) -> tuple[int, int, float]:
+    def _write_back(self, intent: Intent, tool_name: str, result,
+                    oast_token: str | None = None,
+                    oast_confirmed: bool = False) -> tuple[int, int, float]:
         facts = findings = 0
         gain = 0.0
         parsed = result.parsed or {}
@@ -262,6 +277,13 @@ class Dispatcher:
             services = parsed.get("hosts", [{}])
             svc_list = services[0].get("ports", []) if services else []
             for p in svc_list:
+                # External enrichment: map product → known CVEs (KEV-first) so
+                # the VulnFinderAgent prioritises what's actually exploitable.
+                product = p.get("product") or p.get("service")
+                if product:
+                    cves = GLOBAL_ENRICHER.enrich(product, p.get("version"))
+                    if cves:
+                        p["cves"] = cves
                 self.assets.add("service", f"{host_of(intent.target)}:{p['port']}",
                                 metadata=p)
             fact = self.graph.add_node(
@@ -286,7 +308,11 @@ class Dispatcher:
                     {"title": f.get("name") or f.get("template_id"),
                      "severity": f.get("severity", "info"),
                      "matched_at": f.get("matched_at"), "tool": tool_name,
-                     "attack": attack_techniques(tool_name)},
+                     "attack": attack_techniques(tool_name),
+                     # OAST callback = out-of-band proof → finding verified.
+                     "status": "verified" if oast_confirmed else "unverified",
+                     "oast_token": oast_token if oast_confirmed else None,
+                     "oast_confirmed": oast_confirmed},
                     agent="dispatcher",
                 )
                 self.graph.add_edge(fact.id, node.id, "proves")
@@ -294,7 +320,8 @@ class Dispatcher:
                 if ev_id:
                     node.content["evidence_id"] = ev_id
                 findings += 1
-            gain = min(findings, 5) * 1.0 + 0.5
+            # Confirmed blind vulns are worth more to the RL objective.
+            gain = min(findings, 5) * 1.0 + 0.5 + (2.0 if oast_confirmed else 0.0)
 
         elif intent.phase == "ad_enum":
             fact = self.graph.add_node(

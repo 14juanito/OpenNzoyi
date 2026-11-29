@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -29,6 +29,7 @@ from agents.killchain import reconstruct as reconstruct_killchain
 from gates.rules_store import GLOBAL_RULES
 from security.secrets import GLOBAL_SECRETS, SecretError
 from store.repository import get_repository
+from evidence.oast import GLOBAL_OAST
 
 _SEV = ["critical", "high", "medium", "low", "info"]
 
@@ -123,6 +124,31 @@ class TaskCreate(BaseModel):
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "service": "nzoyi-api", "tasks": len(MANAGER.tasks)}
+
+
+# ── OAST callback catcher (hosted in-lab; targets call back here) ─────────
+@app.api_route("/oast/{token}", methods=["GET", "POST", "PUT", "HEAD", "OPTIONS"])
+async def oast_callback(token: str, request: Request) -> dict[str, Any]:
+    GLOBAL_OAST.record(
+        token, protocol="http",
+        source_ip=request.client.host if request.client else None,
+        method=request.method, raw=str(request.url),
+    )
+    return {"ok": True}
+
+
+@app.get("/api/oast")
+def oast_interactions(token: str | None = None) -> dict[str, Any]:
+    return {"host": GLOBAL_OAST.host,
+            "interactions": [i.to_dict() for i in GLOBAL_OAST.interactions(token)]}
+
+
+@app.get("/api/enrich")
+def enrich(product: str, version: str | None = None) -> dict[str, Any]:
+    """External CVE/KEV enrichment for a product (+ optional version)."""
+    from enrichment.cve import GLOBAL_ENRICHER
+    return {"product": product, "version": version,
+            "cves": GLOBAL_ENRICHER.enrich(product, version)}
 
 
 @app.get("/api/agents")

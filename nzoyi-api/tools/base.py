@@ -52,6 +52,8 @@ class Tool(ABC):
     #: Destructive/high-signal tools require human approval when the task runs
     #: in semi-autonomous mode (enforced by the interception gate, Phase 4).
     requires_interception: bool = False
+    #: Tool can inject an OAST callback URL to detect blind vulnerabilities.
+    uses_oast: bool = False
 
     @abstractmethod
     async def run(self, target: str, **params: Any) -> ToolResult:

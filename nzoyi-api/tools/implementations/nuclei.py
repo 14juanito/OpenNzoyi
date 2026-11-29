@@ -16,12 +16,14 @@ class NucleiTool(Tool):
     binary = "nuclei"
     phases = ("vuln",)
     requires_interception = False
+    uses_oast = True
 
     async def run(
         self,
         target: str,
         severity: str = "medium,high,critical",
         proxy: str | None = None,
+        oast_url: str | None = None,
         timeout: int = 600,
         **_: Any,
     ) -> ToolResult:
@@ -29,6 +31,9 @@ class NucleiTool(Tool):
             "nuclei", "-u", target, "-severity", severity,
             "-jsonl", "-silent", "-timeout", "10",
         ]
+        if oast_url:
+            # Self-hosted interaction server (in-lab) for blind-vuln callbacks.
+            cmd += ["-interactsh-server", oast_url]
         if proxy:
             cmd += ["-proxy", proxy]
         r = await run_subprocess(cmd, timeout=timeout, proxy=proxy)
