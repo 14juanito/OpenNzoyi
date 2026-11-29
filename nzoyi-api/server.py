@@ -125,6 +125,14 @@ def health() -> dict[str, Any]:
     return {"status": "ok", "service": "nzoyi-api", "tasks": len(MANAGER.tasks)}
 
 
+@app.get("/api/agents")
+def list_agents() -> list[dict[str, Any]]:
+    """The named phase-agents and their roles."""
+    from agents.workers.agents import all_agents
+    return [{"name": a.name, "phases": list(a.phases), "playbook": list(a.playbook),
+             "mission": a.mission} for a in all_agents()]
+
+
 def _task_findings(tid: str) -> list[dict[str, Any]]:
     result = MANAGER.results.get(tid)
     if result:

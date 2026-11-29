@@ -74,7 +74,7 @@ export default function TaskDetail({ params }: { params: Promise<{ id: string }>
                     <li key={i} className="flex items-center gap-2">
                       <span className={`h-2 w-2 rounded-full ${e.ran ? "bg-nzoyi-success" : "bg-nzoyi-slate"}`} />
                       <span className="font-mono text-xs">#{i + 1}</span>
-                      <span className="truncate">{e.phase} · {e.tool}</span>
+                      <span className="truncate"><b>{e.agent || "worker"}</b> · {e.tool}</span>
                     </li>
                   ))}
                 </ul>
@@ -93,7 +93,7 @@ export default function TaskDetail({ params }: { params: Promise<{ id: string }>
                   <span className="text-white/40">{(e.ts || "").slice(11, 19)}</span>
                   <span className={e.type === "tool_call" ? "text-nzoyi-orange" : e.type === "status" ? "text-nzoyi-success" : "text-white/70"}>
                     {e.type === "tool_call"
-                      ? `[${e.phase}] ${e.tool} → ${e.ran ? "run" : "skip"} ${e.reason || ""} (reward ${e.reward})`
+                      ? `${e.agent || "worker"} [${e.phase}] ${e.tool} → ${e.ran ? "run" : "skip"} ${e.reason || ""} (reward ${e.reward})`
                       : e.type === "status" ? `status: ${e.status}`
                       : e.type === "intent" ? `intent ${e.phase} ${e.target}` : JSON.stringify(e)}
                   </span>

@@ -31,6 +31,7 @@ from gates.scope_gate import ScopeGate
 from graph.assets import AssetGraph
 from graph.exploration import ExplorationGraph
 from knowledge.tool_signatures import attack_techniques
+from agents.workers.agents import agent_for
 from tools.registry import ToolRegistry
 
 _CORE_DIR = Path(__file__).resolve().parent.parent.parent / "nzoyi-core"
@@ -139,18 +140,25 @@ class Dispatcher:
                                    reason="budget épuisé — wrap-up forcé")
 
         self.graph.set_status(intent.intent_node_id, "running")
+        # Named phase-agent drives tool ordering (methodology playbook).
+        agent = agent_for(intent.phase)
+        agent_name = agent.name if agent else "worker"
+        candidates = (agent.candidate_tools(self.registry) if agent
+                      else [t.name for t in self.registry.for_phase(intent.phase)])
+        stop_after = (agent.stop_after_result if agent
+                      else intent.phase in ("recon", "ad_enum"))
+
         steps: list[dict[str, Any]] = []
         tried: set[str] = set()
         tot_facts = tot_find = 0
         tot_reward = 0.0
         last_delay = 0.0
-        n_tools = len(self.registry.for_phase(intent.phase))
-        max_steps = min(self.max_steps, max(1, n_tools))
+        max_steps = min(self.max_steps, max(1, len(candidates)))
 
         for _ in range(max_steps):
             state = self._state(intent.target, intent.phase)
             decision = self.rl.next_action(self.task_id, state, intent.phase)
-            tool, ah = self._resolve_tool(intent.phase, decision, exclude=tried)
+            tool, ah = self._resolve_tool(intent.phase, decision, candidates, tried)
             if tool is None:
                 break
             tried.add(tool.name)
@@ -174,8 +182,8 @@ class Dispatcher:
                     status=st, decided_by=by,
                 )
             if not dg.allowed:
-                steps.append({"tool": tool.name, "ran": False, "reward": 0.0,
-                              "facts": 0, "findings": 0,
+                steps.append({"tool": tool.name, "agent": agent_name, "ran": False,
+                              "reward": 0.0, "facts": 0, "findings": 0,
                               "reason": "approbation humaine requise"})
                 continue  # try another tool of the phase
 
@@ -193,12 +201,12 @@ class Dispatcher:
             tot_find += fi
             tot_reward += reward.value
             steps.append({
-                "tool": tool.name, "ran": not result.skipped,
+                "tool": tool.name, "agent": agent_name, "ran": not result.skipped,
                 "reward": round(reward.value, 3), "facts": f, "findings": fi,
                 "reason": "skipped (binaire absent)" if result.skipped else "",
             })
             # Phases de découverte : un résultat suffit, on ne spamme pas.
-            if (f or fi) and intent.phase in ("recon", "ad_enum"):
+            if (f or fi) and stop_after:
                 break
 
         ran_any = any(s["ran"] for s in steps)
@@ -213,19 +221,27 @@ class Dispatcher:
         )
 
     def _resolve_tool(self, phase: str, decision: dict[str, Any],
-                      exclude: set[str] = frozenset()):
-        tool = self.registry.get(decision["tool"])
-        if tool is not None and phase in tool.phases and tool.name not in exclude:
-            return tool, decision["action_hash"]
-        phase_tools = [t for t in self.registry.for_phase(phase) if t.name not in exclude]
-        if not phase_tools:
-            return None, decision["action_hash"]
-        tool = phase_tools[0]
-        ah = action_hash(tool.name, decision["timing"], decision["delay"],
-                         decision["frag"])
-        if ah not in enumerate_action_hashes(phase):
-            ah = decision["action_hash"]
-        return tool, ah
+                      candidates: list[str], exclude: set[str]):
+        """Pick the tool for this step: the RL's choice if it's an allowed,
+        not-yet-tried candidate; otherwise the next tool in the agent's playbook
+        order. Returns (tool, action_hash) or (None, _)."""
+        rl_tool = decision["tool"]
+        if rl_tool in candidates and rl_tool not in exclude:
+            tool = self.registry.get(rl_tool)
+            if tool is not None and phase in tool.phases:
+                return tool, decision["action_hash"]
+        for name in candidates:
+            if name in exclude:
+                continue
+            tool = self.registry.get(name)
+            if tool is None or phase not in tool.phases:
+                continue
+            ah = action_hash(tool.name, decision["timing"], decision["delay"],
+                             decision["frag"])
+            if ah not in enumerate_action_hashes(phase):
+                ah = decision["action_hash"]
+            return tool, ah
+        return None, decision["action_hash"]
 
     def _link_evidence(self, finding_node_id: str) -> str | None:
         if self.evidence is None:

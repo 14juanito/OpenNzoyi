@@ -90,7 +90,8 @@ class Engine:
                     for s in outcome.steps:
                         emit("tool_call", {
                             "phase": intent.phase, "target": intent.target,
-                            "tool": s["tool"], "ran": s["ran"], "reason": s["reason"],
+                            "tool": s["tool"], "agent": s.get("agent", "worker"),
+                            "ran": s["ran"], "reason": s["reason"],
                             "reward": s["reward"], "findings": s["findings"],
                         })
                 else:
