@@ -151,6 +151,36 @@ def enrich(product: str, version: str | None = None) -> dict[str, Any]:
             "cves": GLOBAL_ENRICHER.enrich(product, version)}
 
 
+# ── external resource gateway (single audited egress for agents) ─────────
+from enrichment.resources import GLOBAL_RESOURCES  # noqa: E402
+
+
+class FetchIn(BaseModel):
+    url: str
+    method: str = "GET"
+
+
+class AllowIn(BaseModel):
+    host: str
+
+
+@app.get("/api/resources")
+def resources() -> dict[str, Any]:
+    return {"allowlist": sorted(GLOBAL_RESOURCES.allowlist),
+            "log": GLOBAL_RESOURCES.log()[:100]}
+
+
+@app.post("/api/resources/fetch")
+def resources_fetch(body: FetchIn) -> dict[str, Any]:
+    return GLOBAL_RESOURCES.fetch(body.url, body.method)
+
+
+@app.post("/api/resources/allow")
+def resources_allow(body: AllowIn) -> dict[str, Any]:
+    GLOBAL_RESOURCES.allow(body.host)
+    return {"allowlist": sorted(GLOBAL_RESOURCES.allowlist)}
+
+
 @app.get("/api/agents")
 def list_agents() -> list[dict[str, Any]]:
     """The named phase-agents and their roles."""

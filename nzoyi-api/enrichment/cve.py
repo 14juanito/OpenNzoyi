@@ -71,18 +71,22 @@ class CVEEnricher:
         return sorted(seen.values(), key=lambda c: (not c.get("kev"), -(c.get("cvss") or 0)))
 
     def _nvd(self, product: str, version: str | None) -> list[dict[str, Any]]:
-        import httpx  # lazy
+        import json
+        from urllib.parse import urlencode
+
+        from enrichment.resources import GLOBAL_RESOURCES
 
         # Only the product/version keyword is sent — no user/target identity.
+        # All external egress goes through the audited, allowlisted gateway.
         kw = product if not version else f"{product} {version}"
-        r = httpx.get(
-            "https://services.nvd.nist.gov/rest/json/cves/2.0",
-            params={"keywordSearch": kw, "resultsPerPage": 5},
-            headers={"User-Agent": _UA}, timeout=8,
-        )
-        r.raise_for_status()
+        qs = urlencode({"keywordSearch": kw, "resultsPerPage": 5})
+        res = GLOBAL_RESOURCES.fetch(
+            f"https://services.nvd.nist.gov/rest/json/cves/2.0?{qs}")
+        if not res.get("allowed") or not res.get("content"):
+            return []
+        data = json.loads(res["content"])
         out: list[dict[str, Any]] = []
-        for item in r.json().get("vulnerabilities", []):
+        for item in data.get("vulnerabilities", []):
             cve = item.get("cve", {})
             cid = cve.get("id")
             if not cid:
