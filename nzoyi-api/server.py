@@ -337,6 +337,8 @@ def killchain(tid: str) -> dict[str, Any]:
 
 def _telemetry_for(tid: str) -> dict[str, Any]:
     calls = _tool_calls(tid)
+    _result = MANAGER.results.get(tid)
+    _rl = _result.rl_metrics if _result else {}
     reward_series = [
         {"step": i + 1, "phase": c.get("phase"), "tool": c.get("tool"),
          "reward": c.get("reward", 0), "ran": c.get("ran", False)}
@@ -360,6 +362,13 @@ def _telemetry_for(tid: str) -> dict[str, Any]:
         "stealth_score": stealth,
         "epsilon": float(os.environ.get("NZOYI_RL_EPSILON", "0.2")),
         "steps": len(calls),
+        # Efficiency — the "near-zero tokens" argument vs LLM-heavy agents.
+        "efficiency": {
+            "rl_calls": _rl.get("next_action", 0),
+            "rl_updates": _rl.get("update", 0),
+            "cache_hits": _rl.get("cache_hits", 0),
+            "llm_tokens": 0,  # evasion loop is pure RL — no tokens spent
+        },
     }
 
 
@@ -492,8 +501,20 @@ def get_finding(fid: str) -> dict[str, Any]:
 
 
 @app.post("/api/findings/{fid}/retest")
-def retest_finding(fid: str) -> dict[str, Any]:
-    return {"id": fid, "retest_status": "queued"}
+async def retest_finding(fid: str) -> dict[str, Any]:
+    """Re-test a finding (VerifierAgent) → verified / false_positive / unverified."""
+    from agents.verifier_agent import VerifierAgent
+
+    for result in MANAGER.results.values():
+        node = result.graph.get(fid)
+        if node is not None and node.type == "finding":
+            tool = node.content.get("tool")
+            target = node.content.get("matched_at") or result.task["target"]
+            verdict = await VerifierAgent().verify(tool, target, node.content.get("title"))
+            node.content["status"] = verdict["status"]
+            node.content["retest_status"] = verdict["reason"]
+            return {"id": fid, **verdict}
+    raise HTTPException(404, "finding inconnu")
 
 
 # ── approval records (interception audit trail) ──────────────────────────

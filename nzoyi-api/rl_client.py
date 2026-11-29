@@ -13,6 +13,7 @@ The dispatcher calls :meth:`next_action` before every offensive step and
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -25,6 +26,15 @@ class RLClient:
     def __init__(self, base_url: str | None = None) -> None:
         self.base_url = base_url or os.environ.get("NZOYI_CORE_URL")
         self._api = None  # lazily imported in-process handler module
+        # Efficiency instrumentation (the "0 tokens" argument vs LLM agents):
+        # count calls + a decision cache (opt-in) to avoid redundant round-trips.
+        self.metrics = {"next_action": 0, "update": 0, "cache_hits": 0}
+        self._cache_on = os.environ.get("NZOYI_RL_CACHE") == "1"
+        self._cache: dict[str, dict[str, Any]] = {}
+
+    @staticmethod
+    def _key(task_id: str, phase: str, state: dict[str, str]) -> str:
+        return f"{task_id}|{phase}|{json.dumps(state, sort_keys=True)}"
 
     # ── transport selection ──────────────────────────────────────────────
     def _inproc(self):
@@ -40,6 +50,11 @@ class RLClient:
     def next_action(
         self, task_id: str, state: dict[str, str], phase: str
     ) -> dict[str, Any]:
+        self.metrics["next_action"] += 1
+        key = self._key(task_id, phase, state)
+        if self._cache_on and key in self._cache:
+            self.metrics["cache_hits"] += 1
+            return self._cache[key]
         if self.base_url:
             import httpx
 
@@ -49,12 +64,16 @@ class RLClient:
                 timeout=30,
             )
             r.raise_for_status()
-            return r.json()
-        api = self._inproc()
-        resp = api.next_action(
-            api.NextActionRequest(task_id=task_id, state=state, phase=phase)
-        )
-        return resp.model_dump()
+            decision = r.json()
+        else:
+            api = self._inproc()
+            resp = api.next_action(
+                api.NextActionRequest(task_id=task_id, state=state, phase=phase)
+            )
+            decision = resp.model_dump()
+        if self._cache_on:
+            self._cache[key] = decision
+        return decision
 
     def update(
         self,
@@ -64,6 +83,11 @@ class RLClient:
         reward: float,
         next_state: dict[str, str],
     ) -> dict[str, Any]:
+        self.metrics["update"] += 1
+        if self._cache_on:
+            # Q-values changed → drop this task's cached decisions.
+            self._cache = {k: v for k, v in self._cache.items()
+                           if not k.startswith(f"{task_id}|")}
         if self.base_url:
             import httpx
 

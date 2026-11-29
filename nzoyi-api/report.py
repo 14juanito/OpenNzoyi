@@ -27,7 +27,8 @@ def build_report(
                 "matched_at": n.content.get("matched_at"),
                 "tool": n.content.get("tool"),
                 "attack": n.content.get("attack", []),
-                "status": "unverified",
+                "chain": n.content.get("chain"),
+                "status": n.content.get("status", "unverified"),
             }
         )
     findings.sort(key=lambda f: _SEV_ORDER.get(f["severity"], 0), reverse=True)

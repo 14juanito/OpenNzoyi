@@ -32,6 +32,7 @@ from gates.scope_gate import ScopeGate
 from graph.assets import AssetGraph
 from graph.exploration import ExplorationGraph
 from knowledge.tool_signatures import attack_techniques
+from agents.chain_reasoner import suggest as chain_suggest
 from agents.workers.agents import agent_for
 from enrichment.cve import GLOBAL_ENRICHER
 from tools.registry import ToolRegistry
@@ -208,7 +209,7 @@ class Dispatcher:
             f, fi, gain = self._write_back(
                 intent, tool.name, result,
                 oast_token=oast_token, oast_confirmed=oast_confirmed)
-            reward = compute_reward(result, objective_gain=gain)
+            reward = compute_reward(result, objective_gain=gain, tool=tool.name)
             self.rl.update(self.task_id, state, ah, reward.value, dict(state))
             tot_facts += f
             tot_find += fi
@@ -319,6 +320,10 @@ class Dispatcher:
                 ev_id = self._link_evidence(node.id)
                 if ev_id:
                     node.content["evidence_id"] = ev_id
+                # Chain reasoning: deduce follow-up actions from the primitive.
+                chain = chain_suggest(node.content)
+                if chain["actions"]:
+                    node.content["chain"] = chain
                 findings += 1
             # Confirmed blind vulns are worth more to the RL objective.
             gain = min(findings, 5) * 1.0 + 0.5 + (2.0 if oast_confirmed else 0.0)

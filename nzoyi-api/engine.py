@@ -27,6 +27,7 @@ class EngineResult:
     graph: ExplorationGraph
     assets: AssetGraph
     outcomes: list[DispatchOutcome] = field(default_factory=list)
+    rl_metrics: dict = field(default_factory=dict)
 
     def report(self) -> dict[str, Any]:
         return build_report(self.task, self.graph, self.assets)
@@ -104,7 +105,8 @@ class Engine:
 
         rep = build_report(task, graph, assets)
         emit("task_done", {"task_id": task_id, "summary": rep["summary"]})
-        return EngineResult(task=task, graph=graph, assets=assets, outcomes=outcomes)
+        return EngineResult(task=task, graph=graph, assets=assets,
+                            outcomes=outcomes, rl_metrics=dict(self.rl.metrics))
 
     @staticmethod
     def _seed_asset(assets: AssetGraph, host: str) -> None:
