@@ -112,11 +112,14 @@ class LLMPlanner:
         goal = goals[0]
         summary = summarize_graph(self.graph.to_dict())
         known = sorted(self.assets.values())
+        catalogue = _methodology_catalogue()
         user = (
             f"Cible racine : {self.root_target}\n"
             f"Scope : {json.dumps(self.scope)}\n"
             f"Actifs découverts : {json.dumps(known)}\n"
-            "État d'exploration :\n"
+            + (f"Compétences disponibles par phase (méthodologie, "
+               f"n'exécutent rien) :\n{catalogue}\n" if catalogue else "")
+            + "État d'exploration :\n"
             + wrap_untrusted(json.dumps(summary, ensure_ascii=False))
             + "\nChoisis la prochaine étape (ou phase=post si tout est couvert)."
         )
@@ -141,6 +144,31 @@ class LLMPlanner:
         self.graph.add_edge(goal.id, node.id, "spawns")
         return Intent(phase=phase, target=target, goal_node_id=goal.id,
                       intent_node_id=node.id)
+
+
+def _methodology_catalogue(max_total: int = 2000) -> str:
+    """Compact per-phase catalogue of the agents' competence packs, to prime the
+    strategic LLM. Methodology only — it executes nothing and never bypasses a
+    gate. Silent, bounded fallback: returns "" if the library isn't present."""
+    try:
+        from agents.workers.agents import all_agents
+    except Exception:  # noqa: BLE001
+        return ""
+    chunks: list[str] = []
+    used = 0
+    for agent in all_agents():
+        if not any(p in _VALID_PHASES for p in agent.phases):
+            continue
+        brief = agent.methodology_brief(max_chars=360)
+        if not brief:
+            continue
+        header = f"[{'/'.join(agent.phases)} · {agent.name}]"
+        block = f"{header}\n{brief}"
+        if used + len(block) + 1 > max_total:
+            break
+        chunks.append(block)
+        used += len(block) + 1
+    return "\n".join(chunks)
 
 
 def _parse_json(raw: str) -> dict[str, Any] | None:

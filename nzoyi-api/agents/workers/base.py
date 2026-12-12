@@ -36,3 +36,34 @@ class PhaseAgent:
         ordered = [t for t in self.playbook if t in available]
         rest = sorted(available - set(ordered))
         return ordered + rest
+
+    # ── Competence packs (red-team methodology; data only, never executed) ──
+    def skills(self) -> list[str]:
+        """Concrete skill slugs this agent draws methodology from (resolved
+        against the vendored library; empty if the library is absent)."""
+        try:
+            from knowledge import agent_skill_slugs
+        except Exception:  # noqa: BLE001 — methodology is optional, never fatal
+            return []
+        return agent_skill_slugs(self.name)
+
+    def methodology_brief(self, max_chars: int = 900) -> str:
+        """Budgeted one-line-per-skill catalogue to prime the strategic LLM.
+        Does not change tool selection or the gates — it only informs planning.
+        """
+        try:
+            from knowledge import get_library
+        except Exception:  # noqa: BLE001
+            return ""
+        return get_library().brief(self.skills(), max_chars=max_chars)
+
+    def methodology(self, slug: str, max_chars: int = 4000) -> str:
+        """Full methodology body for one of this agent's skills (on demand)."""
+        if slug not in self.skills():
+            return ""
+        try:
+            from knowledge import get_library
+        except Exception:  # noqa: BLE001
+            return ""
+        sk = get_library().get(slug)
+        return sk.methodology(max_chars=max_chars) if sk else ""

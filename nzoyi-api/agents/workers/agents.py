@@ -1,4 +1,10 @@
-"""The named phase-agents and the phase → agent registry."""
+"""The named phase-agents and the phase → agent registry.
+
+Each agent's competence packs (red-team methodology) come from
+``knowledge.AGENT_SKILLS`` keyed by ``name`` — see ``agents.workers.base`` and
+``knowledge.loader``. Methodology primes the strategic LLM only; it never runs a
+tool and never bypasses a gate.
+"""
 
 from __future__ import annotations
 

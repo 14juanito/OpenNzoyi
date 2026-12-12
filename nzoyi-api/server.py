@@ -183,10 +183,38 @@ def resources_allow(body: AllowIn) -> dict[str, Any]:
 
 @app.get("/api/agents")
 def list_agents() -> list[dict[str, Any]]:
-    """The named phase-agents and their roles."""
+    """The named phase-agents, their roles and their competence packs."""
     from agents.workers.agents import all_agents
     return [{"name": a.name, "phases": list(a.phases), "playbook": list(a.playbook),
-             "mission": a.mission} for a in all_agents()]
+             "mission": a.mission, "skills": a.skills()} for a in all_agents()]
+
+
+@app.get("/api/knowledge")
+def list_knowledge() -> dict[str, Any]:
+    """Red-team methodology library (competence packs) — index, data only."""
+    from knowledge import get_library
+    lib = get_library()
+    return {
+        "count": len(lib),
+        "categories": lib.categories(),
+        "skills": [
+            {"slug": s, "category": (sk := lib.get(s)).category,
+             "description": sk.description}
+            for s in lib.slugs()
+        ],
+    }
+
+
+@app.get("/api/knowledge/{slug}")
+def get_knowledge(slug: str) -> dict[str, Any]:
+    """Full methodology body for one skill (bounded)."""
+    from knowledge import get_library
+    sk = get_library().get(slug)
+    if sk is None:
+        raise HTTPException(status_code=404, detail=f"skill inconnu: {slug}")
+    return {"slug": sk.slug, "category": sk.category,
+            "description": sk.description,
+            "methodology": sk.methodology(max_chars=20000)}
 
 
 def _task_findings(tid: str) -> list[dict[str, Any]]:
