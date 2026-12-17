@@ -81,9 +81,14 @@ class InterceptionGate:
         self,
         rules: list[ApprovalRule] | None = None,
         mode: str = "autonomous",
+        turbo: bool = False,
     ) -> None:
         self.rules = rules or []
         self.mode = mode
+        # Turbo: per-task auto-accept of the *system* human-approval holds (semi
+        # mode). Deny / require_human RULES still win and still wait — turbo
+        # never overrides an explicit rule, exactly like ARTEX.
+        self.turbo = turbo
 
     def _is_destructive(self, tool_name: str, requires_interception: bool) -> bool:
         return (
@@ -110,6 +115,14 @@ class InterceptionGate:
 
         if self._is_destructive(tool_name, requires_interception):
             if self.mode == "semi":
+                if self.turbo:
+                    # Auto-accept, recorded as a turbo decision (audit trail).
+                    return GateDecision(
+                        True, "interception",
+                        "turbo — approbation automatique",
+                        {"tool": tool_name, "decided_by": "turbo",
+                         "action": "approve"},
+                    ).log()
                 return GateDecision(
                     False, "interception",
                     "action destructrice — approbation humaine requise",

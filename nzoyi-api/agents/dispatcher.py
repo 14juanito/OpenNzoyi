@@ -21,9 +21,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from agents.evaluation import compute_reward
+from agents.loop_guard import LoopGuard
 from agents.noise_governor import NoiseGovernor
 from agents.oast_agent import OASTAgent
 from agents.planner import Intent
+from agents.worker_traces import GLOBAL_TRACES
 from gates.approvals import GLOBAL_APPROVALS
 from gates.budget import Budget
 from gates.interception_gate import ApprovalRule, InterceptionGate
@@ -74,6 +76,7 @@ class Dispatcher:
         *,
         profile: str = "balanced",
         interception_mode: str = "autonomous",
+        turbo: bool = False,
         approval_rules: list[ApprovalRule] | None = None,
         budget: Budget | None = None,
         governor: NoiseGovernor | None = None,
@@ -96,10 +99,12 @@ class Dispatcher:
         self.governor = governor or NoiseGovernor(profile)
         self.oast = OASTAgent()
         rules = approval_rules if approval_rules is not None else GLOBAL_RULES.as_approval_rules()
-        self.interception = InterceptionGate(rules, mode=interception_mode)
+        self.interception = InterceptionGate(rules, mode=interception_mode, turbo=turbo)
         self.scope_gate = ScopeGate(
             scope, known_assets=self.assets.values, root_target=root_target
         )
+        # Anti-polling / failure-loop detector (per task).
+        self.loop_guard = LoopGuard()
 
     def _state(self, target: str, phase: str) -> dict[str, str]:
         host = host_of(target)
@@ -170,8 +175,10 @@ class Dispatcher:
 
             command = [tool.binary or tool.name, intent.target]
             dg = self.interception.check(tool.name, command, tool.requires_interception)
-            if tool.requires_interception or not dg.allowed:
-                det = dg.detail or {}
+            det = dg.detail or {}
+            # Record the decision when a human would normally be involved, or
+            # when turbo auto-accepted it (audit trail of every turbo decision).
+            if tool.requires_interception or not dg.allowed or det.get("decided_by") == "turbo":
                 if dg.allowed:
                     st, by = "allowed", det.get("decided_by", "system")
                 elif det.get("action") == "deny":
@@ -219,6 +226,26 @@ class Dispatcher:
                 "reward": round(reward.value, 3), "facts": f, "findings": fi,
                 "reason": "skipped (binaire absent)" if result.skipped else "",
             })
+            # Shared worker memory: record this step for later workers / operator.
+            ok = bool(getattr(result, "success", True)) and not result.skipped
+            fp = f"{f}:{fi}:{int(result.skipped)}:{int(ok)}"
+            GLOBAL_TRACES.add(
+                self.task_id, agent_name, intent.phase, tool.name, intent.target,
+                ok, summary=(f"facts={f} findings={fi}"
+                             + (" skipped" if result.skipped else "")
+                             + ("" if ok else " failed")),
+            )
+            # Anti-polling / failure-loop: stop a stuck worker instead of burning budget.
+            verdict = self.loop_guard.record(
+                tool.name, {"target": intent.target, "phase": intent.phase},
+                ok=ok, result_fingerprint=fp,
+                error="" if ok else (getattr(result, "error", "") or "échec"),
+            )
+            if verdict.stuck:
+                steps.append({"tool": tool.name, "agent": agent_name, "ran": False,
+                              "reward": 0.0, "facts": 0, "findings": 0,
+                              "reason": f"loop-guard: {verdict.reason}"})
+                break
             # Phases de découverte : un résultat suffit, on ne spamme pas.
             if (f or fi) and stop_after:
                 break

@@ -64,6 +64,8 @@ class TaskManager:
             "status": "pending",
             "budget_tokens": payload.budget_tokens,
             "budget_turns": payload.budget_turns,
+            "interception_mode": payload.interception_mode,
+            "turbo": payload.turbo,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         self.tasks[tid] = task
@@ -89,6 +91,8 @@ class TaskManager:
                 target=task["target"], scope=task["scope"], name=task["name"],
                 profile=task["profile"], task_id=tid,
                 on_event=lambda e: self._emit(tid, e),
+                interception_mode=task.get("interception_mode", "autonomous"),
+                turbo=bool(task.get("turbo", False)),
             )
             self.results[tid] = result
             task["status"] = "done"
@@ -118,6 +122,8 @@ class TaskCreate(BaseModel):
     llm_profile_id: str | None = None
     budget_tokens: int | None = None
     budget_turns: int | None = None
+    interception_mode: str = Field("autonomous", pattern="^(autonomous|semi)$")
+    turbo: bool = False
 
 
 # ── endpoints ────────────────────────────────────────────────────────────
@@ -187,6 +193,23 @@ def list_agents() -> list[dict[str, Any]]:
     from agents.workers.agents import all_agents
     return [{"name": a.name, "phases": list(a.phases), "playbook": list(a.playbook),
              "mission": a.mission, "skills": a.skills()} for a in all_agents()]
+
+
+@app.get("/api/tasks/{tid}/traces")
+def list_traces(tid: str, q: str | None = None) -> list[dict[str, Any]]:
+    """Shared worker memory for a task: execution traces, optionally searched."""
+    from agents.worker_traces import GLOBAL_TRACES
+    traces = (GLOBAL_TRACES.search(tid, q) if q else GLOBAL_TRACES.list(tid))
+    return [t.to_dict() for t in traces]
+
+
+@app.get("/api/tasks/{tid}/traces/{seq}")
+def get_trace(tid: str, seq: int) -> dict[str, Any]:
+    from agents.worker_traces import GLOBAL_TRACES
+    tr = GLOBAL_TRACES.get(tid, seq)
+    if tr is None:
+        raise HTTPException(status_code=404, detail="trace inconnue")
+    return tr.to_dict()
 
 
 @app.get("/api/knowledge")

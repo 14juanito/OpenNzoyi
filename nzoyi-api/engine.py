@@ -51,6 +51,8 @@ class Engine:
         task_id: str | None = None,
         max_rounds: int = 8,
         on_event: Any = None,
+        interception_mode: str = "autonomous",
+        turbo: bool = False,
     ) -> EngineResult:
         task_id = task_id or str(uuid.uuid4())
         scope = scope or {"cidrs": [], "domains": []}
@@ -68,6 +70,7 @@ class Engine:
         dispatcher = Dispatcher(
             task_id, scope, graph, assets, self.registry, self.rl,
             profile=profile, root_target=host_of(target), task_name=name,
+            interception_mode=interception_mode, turbo=turbo,
         )
 
         def emit(kind: str, data: dict[str, Any]) -> None:
