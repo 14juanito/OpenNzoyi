@@ -625,11 +625,22 @@ def ad_ingest(tid: str, payload: ADIngest) -> dict[str, Any]:
     """
     if payload.bloodhound is None and payload.certipy is None:
         raise HTTPException(400, "fournir 'bloodhound' et/ou 'certipy'")
-    from agents.ad import analyze, AD_STORE
+    from agents.ad_agent import ADPathAgent
+    from graph.exploration import ExplorationGraph
+    from graph.assets import AssetGraph
 
-    analysis = analyze(bloodhound=payload.bloodhound, certipy=payload.certipy, owned=payload.owned)
-    AD_STORE.put(tid, analysis)
-    return {"task_id": tid, **analysis.summary()}
+    # Fusionne dans le graphe de la tâche si elle existe (→ /api/findings,
+    # rapport, UI) ; sinon graphe autonome. AD_STORE est peuplé dans les deux cas.
+    result = MANAGER.results.get(tid)
+    if result is not None:
+        graph, assets = result.graph, result.assets
+    else:
+        graph, assets = ExplorationGraph(tid), AssetGraph()
+
+    agent = ADPathAgent(graph, assets)
+    summary = agent.run(tid, bloodhound=payload.bloodhound, certipy=payload.certipy,
+                        owned=payload.owned)
+    return {"task_id": tid, **summary}
 
 
 @app.get("/api/tasks/{tid}/ad")
