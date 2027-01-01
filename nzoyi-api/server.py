@@ -257,6 +257,32 @@ def _task_findings(tid: str) -> list[dict[str, Any]]:
     return MANAGER.repo.list_task_findings(tid)
 
 
+def _ensure_task(tid: str, *, name: str, target: str,
+                 scope: dict[str, Any] | None = None) -> EngineResult:
+    """Return the in-memory result for ``tid``, creating a light task if needed.
+
+    A standalone web/AD scan (no prior engine run) is registered as a task so its
+    graph findings surface in /api/findings and /api/tasks like any other."""
+    existing = MANAGER.results.get(tid)
+    if existing is not None:
+        return existing
+    from graph.exploration import ExplorationGraph
+    from graph.assets import AssetGraph
+
+    task = {
+        "id": tid, "name": name, "target": target,
+        "scope": scope or {"cidrs": [], "domains": []},
+        "profile": "balanced", "status": "done",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    MANAGER.tasks.setdefault(tid, task)
+    MANAGER.events.setdefault(tid, [])
+    MANAGER.subscribers.setdefault(tid, [])
+    res = EngineResult(task=task, graph=ExplorationGraph(tid), assets=AssetGraph())
+    MANAGER.results[tid] = res
+    return res
+
+
 def _sev_counts(findings: list[dict[str, Any]]) -> dict[str, int]:
     counts = {s: 0 for s in _SEV}
     for f in findings:
@@ -626,18 +652,11 @@ def ad_ingest(tid: str, payload: ADIngest) -> dict[str, Any]:
     if payload.bloodhound is None and payload.certipy is None:
         raise HTTPException(400, "fournir 'bloodhound' et/ou 'certipy'")
     from agents.ad_agent import ADPathAgent
-    from graph.exploration import ExplorationGraph
-    from graph.assets import AssetGraph
 
-    # Fusionne dans le graphe de la tâche si elle existe (→ /api/findings,
-    # rapport, UI) ; sinon graphe autonome. AD_STORE est peuplé dans les deux cas.
-    result = MANAGER.results.get(tid)
-    if result is not None:
-        graph, assets = result.graph, result.assets
-    else:
-        graph, assets = ExplorationGraph(tid), AssetGraph()
-
-    agent = ADPathAgent(graph, assets)
+    # Fusionne dans le graphe de la tâche (→ /api/findings, rapport, UI) ; un scan
+    # autonome est enregistré comme tâche légère. AD_STORE peuplé dans tous les cas.
+    res = _ensure_task(tid, name=f"AD {tid}", target=tid)
+    agent = ADPathAgent(res.graph, res.assets)
     summary = agent.run(tid, bloodhound=payload.bloodhound, certipy=payload.certipy,
                         owned=payload.owned)
     return {"task_id": tid, **summary}
@@ -721,22 +740,21 @@ async def web_agent(tid: str, payload: WebScanIn) -> dict[str, Any]:
     """
     from agents.web_agent import WebAppAgent
     from web import HttpResponse
-    from graph.exploration import ExplorationGraph
-    from graph.assets import AssetGraph
     from engine import host_of
 
     host = host_of(payload.seed)
-    result = MANAGER.results.get(tid)
-    if result is not None:
-        graph, assets, scope = result.graph, result.assets, result.task.get("scope")
-        root = host_of(result.task.get("target", payload.seed))
+    existing = MANAGER.results.get(tid)
+    if existing is not None:
+        res, scope, root = existing, existing.task.get("scope"), host_of(existing.task.get("target", payload.seed))
     else:
-        graph, assets = ExplorationGraph(tid), AssetGraph()
-        scope, root = {"cidrs": [], "domains": [host]}, host
+        # Scan autonome : tâche légère dont le périmètre = host du seed.
+        res = _ensure_task(tid, name=f"Web {host}", target=payload.seed,
+                           scope={"cidrs": [], "domains": [host]})
+        scope, root = res.task["scope"], host
 
     responses = [HttpResponse(url=r.url, status=r.status, headers=r.headers,
                               body=r.body, cookies=r.cookies) for r in payload.responses]
-    agent = WebAppAgent(graph, assets, scope=scope, root_target=root)
+    agent = WebAppAgent(res.graph, res.assets, scope=scope, root_target=root)
     summary = await agent.run(payload.seed, task_id=tid, responses=responses,
                               classes=payload.classes, live=payload.live,
                               render=payload.render, auth=payload.auth)

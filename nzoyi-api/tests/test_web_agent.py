@@ -77,6 +77,11 @@ def test_web_agent_endpoint_merges_standalone():
     out = r.json()
     assert out["ran"] and out["findings"] >= 3  # en-têtes manquants + cookies
 
+    # Le scan autonome remonte dans l'agrégat global et la liste des tâches.
+    agg = c.get("/api/findings").json()
+    assert any(f.get("tool") == "web_passive" for f in agg["findings"])
+    assert any(t["id"] == "standalone-web" for t in c.get("/api/tasks").json())
+
 
 def test_web_agent_endpoint_scope_refusal_when_task_exists():
     # Une tâche réelle restreint le périmètre : un seed hors périmètre est refusé.
