@@ -3,6 +3,8 @@
 # tourne sur une machine différente du banc de lab — voir docs/LAB_SETUP.md.
 flask>=3.0
 pandas>=2.2
-scikit-learn>=1.3
+# Épinglé pour charger le modèle pré-entraîné (rf_unsw.pkl, scikit-learn 1.9.0) :
+# l'ABI des arbres change entre versions mineures ; 1.10+ casse le dépickle.
+scikit-learn==1.9.0
 xgboost>=2.0
 joblib>=1.3
