@@ -32,6 +32,21 @@ from nzoyi.llm.backends.openai_compat_backend import OpenAICompatibleBackend
 
 logger = logging.getLogger("nzoyi.llm.backend_resolver")
 
+
+def _get_panel_rotation():
+    """Renvoie la rotation panel si configurée, sinon ``None`` (import paresseux,
+    repli silencieux : l'absence du module rotation n'empêche jamais la
+    résolution mono-fournisseur)."""
+    try:
+        from nzoyi.llm.rotation import get_panel_rotation
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        return get_panel_rotation()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 VALID_PROVIDERS = {"anthropic", "openai_compatible"}
 DEFAULT_PROVIDER = "anthropic"
 DEFAULT_OPENAI_COMPAT_BASE_URL = "https://openrouter.ai/api/v1"
@@ -90,6 +105,14 @@ def resolve_backend(
     """
     if explicit_backend is not None:
         return explicit_backend, None, model_override or default_model
+
+    # Rotation multi-fournisseurs (benchmark) : si ``NZOYI_LLM_ROTATION`` est
+    # configurée et qu'au moins un membre a une clé, tout le panel partage une
+    # seule rotation round-robin A,B,A,B avec bascule. Sinon (cas par défaut),
+    # on poursuit la résolution mono-fournisseur historique, à l'identique.
+    panel_rotation = _get_panel_rotation()
+    if panel_rotation is not None:
+        return panel_rotation, "rotation", panel_rotation.model
 
     provider = os.environ.get("NZOYI_LLM_PROVIDER", DEFAULT_PROVIDER)
     if provider not in VALID_PROVIDERS:

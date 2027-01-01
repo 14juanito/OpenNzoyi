@@ -11,9 +11,17 @@ from __future__ import annotations
 import asyncio
 import os
 import json
+import sys
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+
+# Le panel LLM vit à la racine du dépôt (package ``nzoyi``) — garantir qu'il est
+# importable pour l'endpoint de télémétrie de rotation (idempotent).
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -687,3 +695,21 @@ def create_llm_profile(profile: dict[str, Any]) -> dict[str, Any]:
     profile = {"id": str(uuid.uuid4()), **profile}
     _LLM_PROFILES.append(profile)
     return profile
+
+
+@app.get("/api/llm/rotation")
+def llm_rotation() -> dict[str, Any]:
+    """Télémétrie de la rotation multi-fournisseurs (benchmark).
+
+    Renvoie ``{"enabled": false}`` si ``NZOYI_LLM_ROTATION`` n'est pas
+    configurée ; sinon l'état round-robin de chaque membre (appels, échecs,
+    bascules) et les dernières décisions. N'expose jamais de clé ni de prompt.
+    """
+    try:
+        from nzoyi.llm.rotation import panel_snapshot
+    except Exception:  # noqa: BLE001 — panel non importable : rotation désactivée
+        return {"enabled": False}
+    snap = panel_snapshot()
+    if snap is None:
+        return {"enabled": False}
+    return {"enabled": True, **snap}
