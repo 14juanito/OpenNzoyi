@@ -16,7 +16,7 @@ from typing import Any, Callable
 from gates.scope_gate import ScopeGate
 from graph.assets import AssetGraph
 from graph.exploration import ExplorationGraph
-from web import scan as web_scan, LiveSession
+from web import scan as web_scan, LiveSession, WEB_STORE
 from web.model import HttpResponse
 
 WEB_PHASE = "web"
@@ -41,7 +41,8 @@ class WebAppAgent:
         self.scope_gate = ScopeGate(self.scope, known_assets=assets.values,
                                     root_target=root_target)
 
-    async def run(self, seed: str, *, responses: list[HttpResponse] | None = None,
+    async def run(self, seed: str, *, task_id: str | None = None,
+                  responses: list[HttpResponse] | None = None,
                   classes: list[str] | None = None, max_pages: int = 40,
                   live: bool = False, render: bool = False,
                   auth: dict | None = None, timeout: float = 10.0) -> dict[str, Any]:
@@ -84,6 +85,9 @@ class WebAppAgent:
                 agent="web_agent",
             )
             self.graph.add_edge(fact.id, node.id, "proves")
+
+        if task_id is not None:
+            WEB_STORE.put(task_id, result)   # rend le détail relisible via GET .../web
 
         summary = result.summary()
         summary.update({"ran": True, "fact_id": fact.id, "findings": len(result.findings)})

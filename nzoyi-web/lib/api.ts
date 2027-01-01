@@ -96,6 +96,53 @@ export type ApprovalRecord = {
   decided_by: string | null; requested_at: string; decided_at: string | null;
 };
 
+// ── surface web ──────────────────────────────────────────────────────────
+export type WebScanSummary = {
+  task_id: string;
+  ran?: boolean;
+  reason?: string;
+  seed?: string;
+  sitemap?: { seed: string; pages: number; forms: number; injectable_points: number; urls: string[] };
+  waf?: { detected: boolean; vendor: string | null } | null;
+  passive?: number;
+  dast?: { tests: number; blocked: number; bypassed: number; vulnerable: number; bypass_rate: number };
+  findings?: number;
+  findings_by_severity?: Record<string, number>;
+};
+export type WebScanBody = {
+  seed: string;
+  live?: boolean;
+  render?: boolean;
+  classes?: string[] | null;
+  auth?: Record<string, string> | null;
+  responses?: any[];
+};
+export type WebResult = {
+  task_id: string;
+  summary: any;
+  findings: (Finding & { kind?: string; owasp?: string; cwe?: string;
+                         waf_bypassed?: boolean; tactics?: string[]; detail?: string })[];
+};
+
+// ── Active Directory ───────────────────────────────────────────────────────
+export type ADIngestBody = { bloodhound?: any; certipy?: any; owned?: string[] | null };
+export type ADStep = { from: string; relation: string; to: string };
+export type ADPath = { start: string; target: string; length: number; text: string; steps: ADStep[] };
+export type ADEscalation = { kind: string; title: string; severity: Severity;
+                             target: string; detail: string; attack: string[] };
+export type ADResult = {
+  task_id: string;
+  summary: {
+    stats: Record<string, number>;
+    escalations: number; paths: number;
+    shortest_path: number | null; tier0_targets: string[];
+    findings_by_severity: Record<string, number>;
+  };
+  escalations: ADEscalation[];
+  paths: ADPath[];
+  findings: Finding[];
+};
+
 async function j<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return (await res.json()) as T;
@@ -181,4 +228,22 @@ export const api = {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     }).then(j<ApprovalRecord>),
+
+  // surface web
+  webScan: (tid: string, body: WebScanBody) =>
+    fetch(`${API_URL}/api/tasks/${encodeURIComponent(tid)}/web/agent`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(j<WebScanSummary>),
+  webResult: (tid: string) =>
+    fetch(`${API_URL}/api/tasks/${encodeURIComponent(tid)}/web`).then(j<WebResult>),
+
+  // Active Directory
+  adIngest: (tid: string, body: ADIngestBody) =>
+    fetch(`${API_URL}/api/tasks/${encodeURIComponent(tid)}/ad/ingest`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(j<any>),
+  adResult: (tid: string) =>
+    fetch(`${API_URL}/api/tasks/${encodeURIComponent(tid)}/ad`).then(j<ADResult>),
 };

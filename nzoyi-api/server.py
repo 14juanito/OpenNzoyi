@@ -737,8 +737,9 @@ async def web_agent(tid: str, payload: WebScanIn) -> dict[str, Any]:
     responses = [HttpResponse(url=r.url, status=r.status, headers=r.headers,
                               body=r.body, cookies=r.cookies) for r in payload.responses]
     agent = WebAppAgent(graph, assets, scope=scope, root_target=root)
-    summary = await agent.run(payload.seed, responses=responses, classes=payload.classes,
-                              live=payload.live, render=payload.render, auth=payload.auth)
+    summary = await agent.run(payload.seed, task_id=tid, responses=responses,
+                              classes=payload.classes, live=payload.live,
+                              render=payload.render, auth=payload.auth)
     return {"task_id": tid, **summary}
 
 
