@@ -654,6 +654,48 @@ def ad_paths(tid: str) -> dict[str, Any]:
     return {"task_id": tid, "paths": a.to_dict()["paths"]}
 
 
+# ── web surface (analyse passive + WAF à partir de réponses capturées) ───
+class WebResponseIn(BaseModel):
+    url: str
+    status: int = 200
+    headers: dict[str, str] = {}
+    body: str = ""
+    cookies: list[dict[str, Any]] = []
+
+
+class WebScanIn(BaseModel):
+    seed: str
+    responses: list[WebResponseIn] = []
+
+
+@app.post("/api/tasks/{tid}/web/scan")
+async def web_scan(tid: str, payload: WebScanIn) -> dict[str, Any]:
+    """Offline web analysis of captured responses → passive findings + WAF + sitemap.
+
+    Offline by design (like AD ingest): consumes operator-captured responses,
+    performs no live crawling or injection from the API. Active crawl/DAST run
+    via the Python surface (injectable fetch/send) under the gates.
+    """
+    from web import scan, WEB_STORE, HttpResponse
+
+    responses = [HttpResponse(url=r.url, status=r.status, headers=r.headers,
+                              body=r.body, cookies=r.cookies) for r in payload.responses]
+    result = await scan(payload.seed, responses=responses)
+    WEB_STORE.put(tid, result)
+    return {"task_id": tid, **result.summary()}
+
+
+@app.get("/api/tasks/{tid}/web")
+def web_result(tid: str) -> dict[str, Any]:
+    """Full web scan result for a task (sitemap, WAF, findings)."""
+    from web import WEB_STORE
+
+    r = WEB_STORE.get(tid)
+    if r is None:
+        raise HTTPException(404, "aucun scan web pour cette tâche — POST .../web/scan d'abord")
+    return {"task_id": tid, **r.to_dict()}
+
+
 # ── approval records (interception audit trail) ──────────────────────────
 @app.get("/api/approvals")
 def approvals() -> list[dict[str, Any]]:
