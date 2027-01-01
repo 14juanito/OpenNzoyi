@@ -12,14 +12,16 @@ import asyncio
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
+from urllib.parse import urlparse
 
 from web.model import HttpResponse, SiteMap
-from web.crawler import Crawler, parse_page
+from web.crawler import Crawler, parse_page, PlaywrightFetcher
 from web.passive import analyze_many
 from web.waf import fingerprint, WafVerdict
 from web.dast import DastScanner, DastResult
 
-__all__ = ["scan", "WebScan", "WEB_STORE", "HttpResponse", "httpx_fetcher", "httpx_sender"]
+__all__ = ["scan", "WebScan", "WEB_STORE", "HttpResponse", "httpx_fetcher",
+           "httpx_sender", "LiveSession"]
 
 
 async def _maybe_await(v):
@@ -113,18 +115,90 @@ def httpx_fetcher(client: Any):
 
 
 def httpx_sender(client: Any):
-    """Fabrique un sender DAST basé sur un client httpx."""
-    from urllib.parse import urlencode
+    """Fabrique un sender DAST basé sur un client httpx.
+
+    L'injection en query *remplace* le paramètre cible (au lieu de l'ajouter),
+    pour que l'app ne lise pas la valeur d'origine quand l'URL en contient déjà
+    une (ex. ``/item?id=1``). La valeur (variante déjà encodée) est insérée
+    telle quelle, sans ré-encodage, afin de préserver la tactique d'évasion."""
+    from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
     async def _send(method: str, url: str, param: str, via: str, value: str) -> HttpResponse:
         if via == "form" and method.lower() == "post":
             r = await client.post(url, data={param: value}, follow_redirects=False)
         else:
-            sep = "&" if "?" in url else "?"
-            r = await client.get(f"{url}{sep}{urlencode({param: value})}", follow_redirects=False)
+            parts = urlsplit(url)
+            others = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                      if k != param]
+            base = urlencode(others)
+            inj = f"{param}={value}"
+            query = f"{base}&{inj}" if base else inj
+            new_url = urlunsplit((parts.scheme, parts.netloc, parts.path, query, ""))
+            r = await client.get(new_url, follow_redirects=False)
         return HttpResponse(url=str(r.url), status=r.status_code,
                             headers=dict(r.headers), body=r.text)
     return _send
+
+
+# ── garde de périmètre par requête (défense en profondeur, en plus du crawler) ─
+def _guard_fetch(fetch: Callable, hosts: set[str]) -> Callable:
+    async def _f(url: str) -> HttpResponse:
+        if (urlparse(url).hostname or "").lower() not in hosts:
+            raise ValueError(f"hors périmètre (scope guard): {url}")
+        return await _maybe_await(fetch(url))
+    return _f
+
+
+def _guard_send(send: Callable, hosts: set[str]) -> Callable:
+    async def _s(method: str, url: str, param: str, via: str, value: str) -> HttpResponse:
+        if (urlparse(url).hostname or "").lower() not in hosts:
+            return HttpResponse(url=url, status=0, body="blocked: out-of-scope (NZOYI scope guard)")
+        return await _maybe_await(send(method, url, param, via, value))
+    return _s
+
+
+class LiveSession:
+    """Fournit (fetch, send) réels pour un scan LIVE, sous garde de périmètre.
+
+    - crawl : httpx (par défaut) ou navigateur headless Playwright (``render``,
+      avec authentification par formulaire via ``auth``) ;
+    - DAST  : httpx (redirections désactivées pour capter les open-redirect).
+
+    En labo isolé, ``verify=False`` tolère les certificats auto-signés. Chaque
+    requête hors du périmètre ``scope_hosts`` est refusée avant d'atteindre le
+    réseau."""
+
+    def __init__(self, scope_hosts: list[str], *, timeout: float = 10.0,
+                 render: bool = False, auth: dict | None = None,
+                 verify: bool = False, user_agent: str = "NZOYI-scanner/1.0") -> None:
+        self.hosts = {h.lower() for h in scope_hosts}
+        self.timeout = timeout
+        self.render = render
+        self.auth = auth
+        self.verify = verify
+        self.user_agent = user_agent
+        self._client = None
+        self._pf = None
+
+    async def __aenter__(self) -> tuple[Callable, Callable]:
+        import httpx
+        self._client = httpx.AsyncClient(
+            timeout=self.timeout, verify=self.verify, follow_redirects=False,
+            headers={"User-Agent": self.user_agent})
+        send = _guard_send(httpx_sender(self._client), self.hosts)
+        if self.render:
+            self._pf = PlaywrightFetcher(login=self.auth)
+            pf = await self._pf.__aenter__()
+            fetch = _guard_fetch(pf, self.hosts)
+        else:
+            fetch = _guard_fetch(httpx_fetcher(self._client), self.hosts)
+        return fetch, send
+
+    async def __aexit__(self, *exc) -> None:
+        if self._pf is not None:
+            await self._pf.__aexit__(*exc)
+        if self._client is not None:
+            await self._client.aclose()
 
 
 class _WebStore:

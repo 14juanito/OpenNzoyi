@@ -16,7 +16,7 @@ from typing import Any, Callable
 from gates.scope_gate import ScopeGate
 from graph.assets import AssetGraph
 from graph.exploration import ExplorationGraph
-from web import scan as web_scan
+from web import scan as web_scan, LiveSession
 from web.model import HttpResponse
 
 WEB_PHASE = "web"
@@ -42,15 +42,23 @@ class WebAppAgent:
                                     root_target=root_target)
 
     async def run(self, seed: str, *, responses: list[HttpResponse] | None = None,
-                  classes: list[str] | None = None, max_pages: int = 40) -> dict[str, Any]:
+                  classes: list[str] | None = None, max_pages: int = 40,
+                  live: bool = False, render: bool = False,
+                  auth: dict | None = None, timeout: float = 10.0) -> dict[str, Any]:
         host = _host_of(seed)
         decision = self.scope_gate.check(host)
         if not decision.allowed:
             return {"ran": False, "reason": decision.reason, "seed": seed, "findings": 0}
 
-        result = await web_scan(seed, responses=responses, fetch=self.fetch,
-                                send=self.send, classes=classes,
-                                scope_hosts=[host], max_pages=max_pages)
+        if live and self.fetch is None and self.send is None:
+            # Scan actif réel : crawl + DAST httpx/Playwright, gardé par périmètre.
+            async with LiveSession([host], render=render, auth=auth, timeout=timeout) as (fetch, send):
+                result = await web_scan(seed, fetch=fetch, send=send, classes=classes,
+                                        scope_hosts=[host], max_pages=max_pages)
+        else:
+            result = await web_scan(seed, responses=responses, fetch=self.fetch,
+                                    send=self.send, classes=classes,
+                                    scope_hosts=[host], max_pages=max_pages)
 
         # Nœud fact « web » résumant la surface découverte.
         fact = self.graph.add_node(

@@ -54,11 +54,12 @@ class Crawler:
         self.max_pages = max_pages
 
     def _in_scope(self, url: str, seed: str) -> bool:
-        host = urlparse(url).netloc.lower()
-        if not host:
-            return False
         if self.scope_hosts:
-            return host in self.scope_hosts
+            # Périmètre explicite : comparaison par hostname (port ignoré), aligné
+            # sur le garde de LiveSession — les cibles de labo ont souvent un port.
+            return (urlparse(url).hostname or "").lower() in self.scope_hosts
+        if not urlparse(url).netloc:
+            return False
         return same_site(url, seed)
 
     async def _do_fetch(self, url: str) -> HttpResponse:

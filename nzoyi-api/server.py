@@ -667,6 +667,9 @@ class WebScanIn(BaseModel):
     seed: str
     responses: list[WebResponseIn] = []
     classes: list[str] | None = None
+    live: bool = False          # scan actif réel (crawl + DAST) sous scope/gates
+    render: bool = False        # crawl via navigateur headless (Playwright)
+    auth: dict[str, Any] | None = None   # {url,user_field,pass_field,username,password}
 
 
 @app.post("/api/tasks/{tid}/web/scan")
@@ -723,7 +726,8 @@ async def web_agent(tid: str, payload: WebScanIn) -> dict[str, Any]:
     responses = [HttpResponse(url=r.url, status=r.status, headers=r.headers,
                               body=r.body, cookies=r.cookies) for r in payload.responses]
     agent = WebAppAgent(graph, assets, scope=scope, root_target=root)
-    summary = await agent.run(payload.seed, responses=responses, classes=payload.classes)
+    summary = await agent.run(payload.seed, responses=responses, classes=payload.classes,
+                              live=payload.live, render=payload.render, auth=payload.auth)
     return {"task_id": tid, **summary}
 
 

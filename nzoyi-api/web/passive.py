@@ -101,13 +101,24 @@ def analyze_response(resp: HttpResponse) -> list[dict[str, Any]]:
     return out
 
 
+# Défauts de configuration globaux au site : signalés une seule fois, pas par URL
+# (en-têtes de sécurité, divulgation de bannière, attributs de cookie).
+_SITE_WIDE = ("missing_header:", "disclosure:", "cookie_")
+
+
 def analyze_many(responses: list[HttpResponse]) -> list[dict[str, Any]]:
-    seen: set[str] = set()
+    seen_ids: set[str] = set()
+    seen_site: set[str] = set()
     out: list[dict[str, Any]] = []
     for r in responses:
         for f in analyze_response(r):
-            if f["id"] in seen:
-                continue
-            seen.add(f["id"])
+            if f["kind"].startswith(_SITE_WIDE):
+                if f["kind"] in seen_site:
+                    continue
+                seen_site.add(f["kind"])
+            else:
+                if f["id"] in seen_ids:
+                    continue
+                seen_ids.add(f["id"])
             out.append(f)
     return out
