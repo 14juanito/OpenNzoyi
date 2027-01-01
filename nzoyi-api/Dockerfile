@@ -13,6 +13,9 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY nzoyi-api /app/nzoyi-api
 COPY db /app/db
+# Panel LLM (cerveau stratégique) : package racine, sinon le planner tombe en
+# repli déterministe. server.py ajoute /app à sys.path.
+COPY nzoyi /app/nzoyi
 
 WORKDIR /app/nzoyi-api
 EXPOSE 8000
