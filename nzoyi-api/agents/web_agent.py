@@ -1,0 +1,82 @@
+"""WebAppAgent — orchestration de la surface web dans le pipeline NZOYI.
+
+Branche le package ``web`` (crawler, passif, WAF, DAST) sur le graphe
+d'exploration de la tâche : applique le **scope gate**, lance le scan, puis
+écrit chaque finding web comme nœud ``finding`` du graphe — d'où sa remontée
+automatique dans ``/api/findings``, le rapport et l'UI.
+
+Composants réseau injectables (fetch/send) : testable hors-ligne, exécutable
+en live sous les gates. Aucun contact avec le cœur RL réseau.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from gates.scope_gate import ScopeGate
+from graph.assets import AssetGraph
+from graph.exploration import ExplorationGraph
+from web import scan as web_scan
+from web.model import HttpResponse
+
+WEB_PHASE = "web"
+
+
+def _host_of(seed: str) -> str:
+    from urllib.parse import urlparse
+    p = urlparse(seed)
+    return (p.hostname or seed).lower()
+
+
+class WebAppAgent:
+    def __init__(self, graph: ExplorationGraph, assets: AssetGraph,
+                 scope: dict[str, Any] | None = None, root_target: str | None = None,
+                 fetch: Callable | None = None, send: Callable | None = None) -> None:
+        self.graph = graph
+        self.assets = assets
+        self.scope = scope or {"cidrs": [], "domains": []}
+        self.root_target = root_target
+        self.fetch = fetch
+        self.send = send
+        self.scope_gate = ScopeGate(self.scope, known_assets=assets.values,
+                                    root_target=root_target)
+
+    async def run(self, seed: str, *, responses: list[HttpResponse] | None = None,
+                  classes: list[str] | None = None, max_pages: int = 40) -> dict[str, Any]:
+        host = _host_of(seed)
+        decision = self.scope_gate.check(host)
+        if not decision.allowed:
+            return {"ran": False, "reason": decision.reason, "seed": seed, "findings": 0}
+
+        result = await web_scan(seed, responses=responses, fetch=self.fetch,
+                                send=self.send, classes=classes,
+                                scope_hosts=[host], max_pages=max_pages)
+
+        # Nœud fact « web » résumant la surface découverte.
+        fact = self.graph.add_node(
+            "fact",
+            {"kind": "web", "target": host,
+             "sitemap": result.sitemap.to_dict(),
+             "waf": {"detected": result.waf.detected, "vendor": result.waf.vendor}
+                    if result.waf else None,
+             "dast": result.dast.summary()},
+            agent="web_agent",
+        )
+
+        for wf in result.findings:
+            node = self.graph.add_node(
+                "finding",
+                {"title": wf["title"], "severity": wf.get("severity", "info"),
+                 "matched_at": wf.get("matched_at"), "tool": wf.get("tool", "web"),
+                 "attack": [], "status": wf.get("status", "verified"),
+                 "kind": wf.get("kind"), "detail": wf.get("detail"),
+                 "owasp": wf.get("owasp"), "cwe": wf.get("cwe"),
+                 "waf_bypassed": wf.get("waf_bypassed", False),
+                 "tactics": wf.get("tactics", []), "source": "web"},
+                agent="web_agent",
+            )
+            self.graph.add_edge(fact.id, node.id, "proves")
+
+        summary = result.summary()
+        summary.update({"ran": True, "fact_id": fact.id, "findings": len(result.findings)})
+        return summary

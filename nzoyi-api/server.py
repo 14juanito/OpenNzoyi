@@ -666,6 +666,7 @@ class WebResponseIn(BaseModel):
 class WebScanIn(BaseModel):
     seed: str
     responses: list[WebResponseIn] = []
+    classes: list[str] | None = None
 
 
 @app.post("/api/tasks/{tid}/web/scan")
@@ -694,6 +695,36 @@ def web_result(tid: str) -> dict[str, Any]:
     if r is None:
         raise HTTPException(404, "aucun scan web pour cette tâche — POST .../web/scan d'abord")
     return {"task_id": tid, **r.to_dict()}
+
+
+@app.post("/api/tasks/{tid}/web/agent")
+async def web_agent(tid: str, payload: WebScanIn) -> dict[str, Any]:
+    """Run the WebAppAgent and MERGE web findings into the task's exploration graph.
+
+    Unlike /web/scan (standalone store), findings written here surface through
+    /api/findings, the report and the UI. Scope-gated. Offline (captured
+    responses) from the API; live crawl/DAST run via the Python surface.
+    """
+    from agents.web_agent import WebAppAgent
+    from web import HttpResponse
+    from graph.exploration import ExplorationGraph
+    from graph.assets import AssetGraph
+    from engine import host_of
+
+    host = host_of(payload.seed)
+    result = MANAGER.results.get(tid)
+    if result is not None:
+        graph, assets, scope = result.graph, result.assets, result.task.get("scope")
+        root = host_of(result.task.get("target", payload.seed))
+    else:
+        graph, assets = ExplorationGraph(tid), AssetGraph()
+        scope, root = {"cidrs": [], "domains": [host]}, host
+
+    responses = [HttpResponse(url=r.url, status=r.status, headers=r.headers,
+                              body=r.body, cookies=r.cookies) for r in payload.responses]
+    agent = WebAppAgent(graph, assets, scope=scope, root_target=root)
+    summary = await agent.run(payload.seed, responses=responses, classes=payload.classes)
+    return {"task_id": tid, **summary}
 
 
 # ── approval records (interception audit trail) ──────────────────────────
