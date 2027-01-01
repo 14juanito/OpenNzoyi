@@ -2,131 +2,305 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, Task } from "@/lib/api";
-import { StatCard, StatusDot } from "@/components/ui";
+import { api, Task, FindingsAgg, AttackCoverage, GlobalTelemetry } from "@/lib/api";
+import {
+  SegmentedTabs, ProgressRow, DayStrip, DayMark, Sparkline, Chip, StatusDot,
+} from "@/components/ui";
+
+const TABS = ["Vue d'ensemble", "Recon", "Exploitation", "Évasion"];
 
 export default function Dashboard() {
+  const [tab, setTab] = useState(TABS[0]);
+  const [view, setView] = useState<"timeline" | "list">("timeline");
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [agg, setAgg] = useState<FindingsAgg | null>(null);
+  const [cov, setCov] = useState<AttackCoverage | null>(null);
+  const [tel, setTel] = useState<GlobalTelemetry | null>(null);
   const [online, setOnline] = useState<boolean | null>(null);
 
   useEffect(() => {
-    api
-      .listTasks()
-      .then((t) => {
-        setTasks(t);
-        setOnline(true);
-      })
-      .catch(() => setOnline(false));
+    api.listTasks().then((t) => { setTasks(t); setOnline(true); }).catch(() => setOnline(false));
+    api.allFindings().then(setAgg).catch(() => {});
+    api.attackCoverage().then(setCov).catch(() => {});
+    api.telemetry().then(setTel).catch(() => {});
   }, []);
 
-  const active = tasks.filter((t) => t.status === "running").length;
   const done = tasks.filter((t) => t.status === "done").length;
-  const bars = [40, 65, 30, 80, 55, 70, 45, 60];
+  const running = tasks.filter((t) => t.status === "running").length;
+
+  // KPIs dérivés des vraies données (repli neutre si absent).
+  const covPct = cov && cov.techniques_total
+    ? (cov.techniques_exercised / cov.techniques_total) * 100 : 0;
+  const total = agg?.total ?? 0;
+  const pending = agg?.pending ?? 0;
+  const verified = Math.max(0, total - pending);
+  const verifPct = total ? (verified / total) * 100 : 0;
+  const stealth = tel?.avg_stealth_score ?? null;
+  const stealthPct = stealth != null ? stealth * 100 : 0;
+
+  // Série d'activité (7 jours) : dérivée des étapes par tâche si dispo.
+  const series = buildSeries(tel);
+  const maxDayIdx = series.indexOf(Math.max(...series));
+
+  // Bande de série de runs (7 dernières tâches : done = ✓, running = 🔥).
+  const days: DayMark[] = buildDayStrip(tasks);
+  const streak = days.filter((d) => d.state === "ok").length + (running ? 1 : 0);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Bonjour, Opérateur</h1>
-        <p className="text-sm text-nzoyi-slate">
-          Supervisez vos audits, suivez les findings et l'état du système.
-        </p>
-      </div>
-
-      {/* Cartes de résumé */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <div className="card xl:row-span-1">
-          <p className="text-sm text-nzoyi-slate">Total Findings</p>
-          <p className="mt-2 text-3xl font-bold">{tasks.length ? "—" : 0}</p>
-          <div className="mt-4 flex items-end gap-1">
-            {bars.map((h, i) => (
-              <div key={i} className="flex-1 rounded-sm bg-nzoyi-orange/20"
-                   style={{ height: `${h}px` }}>
-                <div className="h-1 w-full rounded-sm bg-nzoyi-orange" />
-              </div>
-            ))}
-          </div>
+    <div className="mx-auto max-w-[1180px] space-y-6 pb-10">
+      {/* en-tête */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Bonjour, Opérateur</h1>
+          <p className="mt-1 text-sm text-nzoyi-slate">
+            {online === false
+              ? "API injoignable — démarrez nzoyi-api (:8000)."
+              : `${running} audit(s) en cours · ${done} terminé(s)`}
+          </p>
         </div>
-
-        <StatCard label="Tâches actives" value={active} hint="en cours d'exécution" accent />
-        <StatCard label="Tâches terminées" value={done} hint="audits complétés" />
-        <StatCard label="Taux de détection" value="—" hint="alertes IDS / actions">
-          <div className="mt-3 flex items-end gap-1">
-            {bars.slice(0, 6).map((h, i) => (
-              <div key={i} className="flex-1 rounded-sm bg-nzoyi-ink/10"
-                   style={{ height: `${h / 2}px` }} />
-            ))}
-          </div>
-        </StatCard>
+        <SegmentedTabs tabs={TABS} active={tab} onChange={setTab} />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Activités récentes */}
-        <div className="card lg:col-span-2">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-semibold">Tâches récentes</h2>
-            <Link href="/tasks/new" className="btn-primary">
-              <span className="text-lg leading-none">+</span> Nouvelle tâche
-            </Link>
-          </div>
-          {tasks.length === 0 ? (
-            <p className="py-8 text-center text-sm text-nzoyi-slate">
-              Aucune tâche. Créez un audit pour commencer.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="text-left text-nzoyi-slate">
-                  <tr className="border-b border-nzoyi-border">
-                    <th className="pb-2 font-medium">Tâche</th>
-                    <th className="pb-2 font-medium">Cible</th>
-                    <th className="pb-2 font-medium">Profil</th>
-                    <th className="pb-2 font-medium">Statut</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tasks.slice(0, 8).map((t, i) => (
-                    <tr key={t.id}
-                        className={`border-b border-nzoyi-border/60 ${i % 2 ? "bg-nzoyi-bg/40" : ""}`}>
-                      <td className="py-2.5">
-                        <Link href={`/tasks/${t.id}`} className="font-medium hover:text-nzoyi-orange">
-                          {t.name}
-                        </Link>
-                      </td>
-                      <td className="py-2.5 font-mono text-xs text-nzoyi-slate">{t.target}</td>
-                      <td className="py-2.5">{t.profile}</td>
-                      <td className="py-2.5"><StatusDot status={t.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* ── colonne gauche ───────────────────────────────────────── */}
+        <div className="space-y-5 lg:col-span-5">
+          {/* hero : série de runs */}
+          <div className="relative overflow-hidden rounded-2xl bg-nzoyi-orange p-5 text-white shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-1 text-xs font-medium">
+                🔥 Série de runs
+              </span>
+              <Link href="/tasks" className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 transition hover:bg-white/30">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
+                  <path d="M7 17L17 7M17 7H8M17 7v9" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </Link>
             </div>
-          )}
+            <div className="mt-3 flex items-end gap-3">
+              <span className="text-6xl font-bold leading-none">{streak}</span>
+              <span className="pb-1 text-sm text-white/85">
+                runs réussis d'affilée<br />sur {done + running || 12} audits complétés
+              </span>
+            </div>
+            <div className="mt-4">
+              <DayStrip days={days} />
+            </div>
+          </div>
+
+          {/* progression (3 lignes à jauge) */}
+          <div className="card space-y-5">
+            <ProgressRow
+              title="Couverture ATT&CK" accent="orange"
+              value={cov ? `${cov.techniques_exercised}/${cov.techniques_total}` : "—"}
+              sub="techniques" pct={covPct} />
+            <div className="h-px bg-nzoyi-border" />
+            <ProgressRow
+              title="Findings vérifiés" accent="ink"
+              value={total ? `${verified}/${total}` : "—"}
+              sub={pending ? `${pending} à re-tester` : "findings"} pct={verifPct}
+              gaugeLabel={total ? undefined : "—"} />
+            <div className="h-px bg-nzoyi-border" />
+            <ProgressRow
+              title="Furtivité IDS (évasion)" accent="orange"
+              value={stealth != null ? `${Math.round(stealthPct)}%` : "—"}
+              sub="score furtivité RL" pct={stealthPct}
+              gaugeLabel={stealth != null ? undefined : "—"} />
+          </div>
+
+          {/* agent IA */}
+          <div className="card">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-nzoyi-ink text-nzoyi-orange">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4">
+                    <path d="M12 2l2.4 7.4H22l-6 4.6 2.3 7.4-6.3-4.6-6.3 4.6L8 14 2 9.4h7.6z" strokeLinejoin="round" />
+                  </svg>
+                </span>
+                <div>
+                  <p className="text-sm font-semibold leading-tight">Agent principal</p>
+                  <p className="text-xs text-nzoyi-slate">● En ligne · orchestrateur</p>
+                </div>
+              </div>
+              <Link href="/chat" className="text-nzoyi-slate hover:text-nzoyi-ink">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
+                  <path d="M7 17L17 7M17 7H8M17 7v9" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </Link>
+            </div>
+            <p className="mt-3 text-sm text-nzoyi-ink">
+              {pending > 0
+                ? `Vous avez ${pending} finding(s) à re-tester. Confirmez la reproductibilité avant le rapport.`
+                : "Aucun finding en attente. Lancez un audit ou enrichissez les CVE/KEV."}
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Chip dot="#F59E0B">Re-test findings · {pending}</Chip>
+              <Chip dot="#1F2937">Enrichir CVE/KEV</Chip>
+            </div>
+            <div className="mt-3 flex gap-2">
+              <Link href="/chat" className="btn-primary flex-1">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4">
+                  <path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Ouvrir le chat
+              </Link>
+              <Link href="/tasks/new" className="btn-ghost flex-1">Nouvelle tâche</Link>
+            </div>
+          </div>
         </div>
 
-        {/* État système */}
-        <div className="card">
-          <h2 className="mb-4 font-semibold">État du système</h2>
-          <ul className="space-y-3 text-sm">
-            <SystemRow label="API nzoyi-api" ok={online} />
-            <SystemRow label="Microservice RL" ok={online} />
-            <SystemRow label="PostgreSQL" ok={online} />
-            <SystemRow label="Proxy MITM (8788)" ok={online} />
-          </ul>
+        {/* ── colonne droite ───────────────────────────────────────── */}
+        <div className="space-y-5 lg:col-span-7">
+          {/* activité de la tâche (timeline / liste) */}
+          <div className="card">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-semibold">Activité de la campagne</h2>
+                <p className="text-xs text-nzoyi-slate">Phases du kill-chain · temps réel</p>
+              </div>
+              <div className="inline-flex rounded-full border border-nzoyi-border p-0.5 text-xs">
+                {(["timeline", "list"] as const).map((v) => (
+                  <button key={v} onClick={() => setView(v)}
+                    className={`rounded-full px-3 py-1 font-medium capitalize transition ${
+                      view === v ? "bg-nzoyi-ink text-white" : "text-nzoyi-slate"}`}>
+                    {v === "timeline" ? "Timeline" : "Liste"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 flex gap-6 text-sm">
+              <KPI dot="#F59E0B" label="Progression" value={`${Math.round(covPct)}%`} />
+              <KPI dot="#1F2937" label="Étapes" value={tel ? `${tel.total_steps}` : "—"} />
+              <KPI dot="#9CA3AF" label="En attente" value={`${pending}`} />
+            </div>
+
+            {view === "timeline" ? (
+              <PhaseTimeline active={tab} />
+            ) : (
+              <RecentTasks tasks={tasks} />
+            )}
+          </div>
+
+          {/* activité d'audit (sparkline) */}
+          <div className="card">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-semibold">Activité d'audit</h2>
+                <p className="text-xs text-nzoyi-slate">actions par jour · 7 derniers jours</p>
+              </div>
+              <div className="inline-flex rounded-full border border-nzoyi-border p-0.5 text-xs">
+                {["Semaine", "Mois", "Année"].map((v, i) => (
+                  <button key={v}
+                    className={`rounded-full px-3 py-1 font-medium transition ${
+                      i === 0 ? "bg-nzoyi-ink text-white" : "text-nzoyi-slate"}`}>{v}</button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-bold">{tel ? tel.total_steps : "—"}</span>
+              <span className="text-xs text-nzoyi-slate">actions cette semaine</span>
+            </div>
+            <div className="mt-2">
+              <Sparkline data={series} highlight={maxDayIdx} />
+              <div className="mt-1 flex justify-between px-2 text-[11px] text-nzoyi-slate">
+                {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((d) => <span key={d}>{d}</span>)}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function SystemRow({ label, ok }: { label: string; ok: boolean | null }) {
-  const color = ok === null ? "bg-nzoyi-slate" : ok ? "bg-nzoyi-success" : "bg-nzoyi-danger";
-  const text = ok === null ? "…" : ok ? "opérationnel" : "injoignable";
+function KPI({ dot, label, value }: { dot: string; label: string; value: string }) {
   return (
-    <li className="flex items-center justify-between">
-      <span className="text-nzoyi-slate">{label}</span>
-      <span className="flex items-center gap-2 font-medium">
-        <span className={`h-2 w-2 rounded-full ${color}`} /> {text}
-      </span>
-    </li>
+    <div>
+      <p className="flex items-center gap-1.5 text-xs text-nzoyi-slate">
+        <span className="h-2 w-2 rounded-full" style={{ background: dot }} /> {label}
+      </p>
+      <p className="mt-0.5 text-xl font-bold">{value}</p>
+    </div>
   );
+}
+
+const PHASES = [
+  { key: "Recon", label: "Reconnaissance", t: "16:00" },
+  { key: "Exploitation", label: "Exploitation", t: "18:00" },
+  { key: "Évasion", label: "Évasion IDS", t: "19:30" },
+];
+
+function PhaseTimeline({ active }: { active: string }) {
+  return (
+    <div className="mt-5 rounded-xl border border-nzoyi-border bg-nzoyi-bg/40 p-4">
+      <div className="relative h-24">
+        <div className="absolute left-0 right-0 top-10 h-px bg-nzoyi-border" />
+        {PHASES.map((p, i) => {
+          const left = `${8 + i * 42}%`;
+          const on = active === "Vue d'ensemble" || active === p.key;
+          return (
+            <div key={p.key} className="absolute -translate-x-1/2" style={{ left, top: i % 2 ? 48 : 0 }}>
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium shadow-sm ${
+                on ? "bg-nzoyi-ink text-white" : "bg-white text-nzoyi-slate"}`}>
+                {p.label}
+              </span>
+            </div>
+          );
+        })}
+        <div className="absolute top-6 h-8 w-px bg-nzoyi-orange" style={{ left: "50%" }}>
+          <span className="absolute -top-6 -translate-x-1/2 whitespace-nowrap rounded-full bg-nzoyi-orange px-2 py-0.5 text-[11px] font-medium text-white">
+            Maintenant
+          </span>
+          <span className="absolute -bottom-1 -translate-x-1/2 h-2 w-2 rounded-full bg-nzoyi-orange" />
+        </div>
+      </div>
+      <div className="mt-1 flex justify-between px-1 text-[11px] text-nzoyi-slate">
+        {["16:00", "17:00", "18:00", "19:00", "20:00"].map((t) => <span key={t}>{t}</span>)}
+      </div>
+    </div>
+  );
+}
+
+function RecentTasks({ tasks }: { tasks: Task[] }) {
+  if (!tasks.length)
+    return <p className="py-10 text-center text-sm text-nzoyi-slate">Aucune tâche. Créez un audit pour commencer.</p>;
+  return (
+    <div className="mt-4 divide-y divide-nzoyi-border">
+      {tasks.slice(0, 5).map((t) => (
+        <Link key={t.id} href={`/tasks/${t.id}`}
+              className="flex items-center justify-between py-2.5 text-sm transition hover:text-nzoyi-orange">
+          <span className="min-w-0">
+            <span className="font-medium">{t.name}</span>
+            <span className="ml-2 font-mono text-xs text-nzoyi-slate">{t.target}</span>
+          </span>
+          <StatusDot status={t.status} />
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+/* série d'activité 7 points, dérivée de la télémétrie si dispo, sinon plate. */
+function buildSeries(tel: GlobalTelemetry | null): number[] {
+  if (tel && tel.per_task.length) {
+    const vals = tel.per_task.map((p) => p.steps || 0);
+    const out = [0, 0, 0, 0, 0, 0, 0];
+    vals.forEach((v, i) => { out[i % 7] += v; });
+    if (out.some((v) => v > 0)) return out;
+  }
+  return [2, 4, 3, 6, 5, 3, 4]; // forme illustrative si aucune donnée
+}
+
+/* 7 dernières tâches → bande de série (done ✓, running 🔥, sinon à venir). */
+function buildDayStrip(tasks: Task[]): DayMark[] {
+  const L = ["L", "M", "M", "J", "V", "S", "D"];
+  const recent = tasks.slice(-7);
+  return L.map((label, i) => {
+    const t = recent[i];
+    if (!t) return { label, state: "todo" };
+    if (t.status === "running") return { label, state: "now" };
+    if (t.status === "done") return { label, state: "ok" };
+    if (t.status === "failed" || t.status === "killed") return { label, state: "miss" };
+    return { label, state: "todo" };
+  });
 }

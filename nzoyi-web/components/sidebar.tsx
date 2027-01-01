@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { CircularGauge } from "@/components/ui";
 
 type Item = { href: string; label: string; icon: string };
 
 const functions: Item[] = [
   { href: "/", label: "Dashboard", icon: "grid" },
-  { href: "/chat", label: "Chat", icon: "chat" },
+  { href: "/chat", label: "Agent IA", icon: "chat" },
   { href: "/tasks", label: "Tâches", icon: "list" },
   { href: "/findings", label: "Findings", icon: "bug" },
   { href: "/attack", label: "ATT&CK", icon: "target" },
@@ -32,22 +33,30 @@ const paths: Record<string, string> = {
   share: "M18 8a3 3 0 10-2.83-4M6 15a3 3 0 100 6 3 3 0 000-6zm12 0a3 3 0 100 6 3 3 0 000-6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4",
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
   settings: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9c.14.63.67 1.09 1.31 1.09H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z",
+  search: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3",
+  logout: "M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9",
 };
+
+function Icon({ name, className = "h-[18px] w-[18px]" }: { name: string; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+         strokeLinecap="round" strokeLinejoin="round" className={`${className} shrink-0`}>
+      <path d={paths[name]} />
+    </svg>
+  );
+}
 
 function Row({ it, active }: { it: Item; active: boolean }) {
   return (
     <Link
       href={it.href}
-      className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+      className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
         active
-          ? "bg-nzoyi-orange/10 text-nzoyi-orange"
+          ? "bg-nzoyi-ink text-white"
           : "text-nzoyi-slate hover:bg-nzoyi-bg hover:text-nzoyi-ink"
       }`}
     >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
-           strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px] shrink-0">
-        <path d={paths[it.icon]} />
-      </svg>
+      <Icon name={it.icon} />
       {it.label}
     </Link>
   );
@@ -58,12 +67,26 @@ export function Sidebar() {
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
   return (
-    <aside className="hidden w-60 shrink-0 flex-col border-r border-nzoyi-border bg-white md:flex">
-      <Link href="/" className="flex items-center gap-2 px-5 py-4">
-        <img src="/openzoyi-bee.png" alt="OpenNzoyi" className="h-8 w-8" />
-        <span className="text-lg font-bold tracking-tight">Open<span className="text-nzoyi-orange">Nzoyi</span></span>
-      </Link>
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
+    <aside className="hidden w-64 shrink-0 flex-col gap-4 bg-nzoyi-bg p-4 md:flex">
+      {/* carte profil / campagne */}
+      <div className="card flex items-center gap-3 p-3">
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-nzoyi-ink text-sm font-bold text-nzoyi-orange">
+          NZ
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">Opérateur</p>
+          <p className="truncate text-xs text-nzoyi-slate">Campagne · Lab isolé</p>
+        </div>
+        <Link href="/settings" className="ml-auto text-nzoyi-slate hover:text-nzoyi-ink">
+          <Icon name="settings" className="h-4 w-4" />
+        </Link>
+      </div>
+
+      <nav className="card flex-1 space-y-5 overflow-y-auto p-3">
+        <div className="relative">
+          <input className="input pl-9 text-sm" placeholder="Rechercher…" />
+          <Icon name="search" className="absolute left-3 top-3 h-4 w-4 text-nzoyi-slate" />
+        </div>
         <div>
           <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-nzoyi-slate/70">Fonctions</p>
           <div className="space-y-0.5">
@@ -77,9 +100,28 @@ export function Sidebar() {
           </div>
         </div>
       </nav>
-      <div className="border-t border-nzoyi-border px-5 py-3 text-xs text-nzoyi-slate">
-        OpenNzoyi · v1.0.0
+
+      {/* carte progression campagne */}
+      <div className="card p-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-semibold">Progression</p>
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-nzoyi-orange/15 text-nzoyi-orange">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-3.5 w-3.5">
+              <path d="M12 2l2.4 7.4H22l-6 4.6 2.3 7.4-6.3-4.6-6.3 4.6L8 14 2 9.4h7.6z" strokeLinejoin="round" />
+            </svg>
+          </span>
+        </div>
+        <p className="mt-2 text-lg font-bold">Recon → Exploit</p>
+        <p className="text-xs text-nzoyi-slate">Couverture ATT&CK de la campagne</p>
+        <div className="mt-3 flex items-center gap-3">
+          <CircularGauge pct={68} size={48} stroke={6} />
+          <p className="text-xs text-nzoyi-slate">68 % des tactiques touchées · 4 restantes</p>
+        </div>
       </div>
+
+      <button className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-nzoyi-slate transition hover:bg-nzoyi-bg hover:text-nzoyi-ink">
+        <Icon name="logout" /> Déconnexion
+      </button>
     </aside>
   );
 }
