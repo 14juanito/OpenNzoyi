@@ -609,6 +609,51 @@ async def retest_task(tid: str) -> dict[str, Any]:
     return {"task_id": tid, **await RetesterLoop().retest_graph(result.graph, result.task["target"])}
 
 
+# ── AD attack-path (ingestion offline BloodHound/Certipy) ────────────────
+class ADIngest(BaseModel):
+    bloodhound: Any = None
+    certipy: Any = None
+    owned: list[str] | None = None
+
+
+@app.post("/api/tasks/{tid}/ad/ingest")
+def ad_ingest(tid: str, payload: ADIngest) -> dict[str, Any]:
+    """Ingest offline AD exports → build the attack-path graph, paths and findings.
+
+    Offline only: consumes operator-supplied BloodHound/Certipy JSON, performs
+    no live collection. Returns a summary; full detail via GET /api/tasks/{tid}/ad.
+    """
+    if payload.bloodhound is None and payload.certipy is None:
+        raise HTTPException(400, "fournir 'bloodhound' et/ou 'certipy'")
+    from agents.ad import analyze, AD_STORE
+
+    analysis = analyze(bloodhound=payload.bloodhound, certipy=payload.certipy, owned=payload.owned)
+    AD_STORE.put(tid, analysis)
+    return {"task_id": tid, **analysis.summary()}
+
+
+@app.get("/api/tasks/{tid}/ad")
+def ad_analysis(tid: str) -> dict[str, Any]:
+    """Full AD analysis for a task (graph stats, escalations, paths, findings)."""
+    from agents.ad import AD_STORE
+
+    a = AD_STORE.get(tid)
+    if a is None:
+        raise HTTPException(404, "aucune analyse AD pour cette tâche — POST .../ad/ingest d'abord")
+    return {"task_id": tid, **a.to_dict()}
+
+
+@app.get("/api/tasks/{tid}/ad/paths")
+def ad_paths(tid: str) -> dict[str, Any]:
+    """Shortest attack paths to Tier-0 for a task's ingested AD."""
+    from agents.ad import AD_STORE
+
+    a = AD_STORE.get(tid)
+    if a is None:
+        raise HTTPException(404, "aucune analyse AD pour cette tâche")
+    return {"task_id": tid, "paths": a.to_dict()["paths"]}
+
+
 # ── approval records (interception audit trail) ──────────────────────────
 @app.get("/api/approvals")
 def approvals() -> list[dict[str, Any]]:
