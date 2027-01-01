@@ -13,6 +13,7 @@ import os
 import json
 import sys
 import uuid
+from dataclasses import asdict as _dc_asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -561,19 +562,51 @@ def get_finding(fid: str) -> dict[str, Any]:
 
 @app.post("/api/findings/{fid}/retest")
 async def retest_finding(fid: str) -> dict[str, Any]:
-    """Re-test a finding (VerifierAgent) → verified / false_positive / unverified."""
-    from agents.verifier_agent import VerifierAgent
+    """Re-test a finding → still_reproducible / fixed / cannot_confirm.
+
+    Runs the VerifierAgent and records a timestamped entry in the finding's
+    retest history (persistence tracking across successive passes)."""
+    from agents.retester import RetesterLoop
 
     for result in MANAGER.results.values():
         node = result.graph.get(fid)
         if node is not None and node.type == "finding":
-            tool = node.content.get("tool")
-            target = node.content.get("matched_at") or result.task["target"]
-            verdict = await VerifierAgent().verify(tool, target, node.content.get("title"))
-            node.content["status"] = verdict["status"]
-            node.content["retest_status"] = verdict["reason"]
-            return {"id": fid, **verdict}
+            entry = await RetesterLoop().retest_node(node, result.task["target"])
+            return {
+                "id": fid,
+                **_dc_asdict(entry),
+                "retest_count": node.content.get("retest_count", 1),
+                "persistence_streak": node.content.get("persistence_streak", 0),
+            }
     raise HTTPException(404, "finding inconnu")
+
+
+@app.get("/api/findings/{fid}/retest-history")
+def retest_history(fid: str) -> dict[str, Any]:
+    """Timestamped retest history for a finding (reproducibility over time)."""
+    for result in MANAGER.results.values():
+        node = result.graph.get(fid)
+        if node is not None and node.type == "finding":
+            history = node.content.get("retest_history", [])
+            return {
+                "id": fid,
+                "reproducibility": node.content.get("reproducibility"),
+                "retest_count": len(history),
+                "persistence_streak": node.content.get("persistence_streak", 0),
+                "history": history,
+            }
+    raise HTTPException(404, "finding inconnu")
+
+
+@app.post("/api/tasks/{tid}/retest")
+async def retest_task(tid: str) -> dict[str, Any]:
+    """Bulk re-test every finding of a task → aggregated reproducibility summary."""
+    result = MANAGER.results.get(tid)
+    if result is None:
+        raise HTTPException(404, "tâche inconnue ou sans résultat")
+    from agents.retester import RetesterLoop
+
+    return {"task_id": tid, **await RetesterLoop().retest_graph(result.graph, result.task["target"])}
 
 
 # ── approval records (interception audit trail) ──────────────────────────
