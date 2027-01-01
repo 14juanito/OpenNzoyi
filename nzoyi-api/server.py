@@ -719,6 +719,17 @@ async def web_scan(tid: str, payload: WebScanIn) -> dict[str, Any]:
     return {"task_id": tid, **result.summary()}
 
 
+@app.get("/api/web/waf-policy")
+def web_waf_policy() -> dict[str, Any]:
+    """Learned WAF-evasion policy (tactics that beat each WAF per vuln class).
+
+    Separate contextual-bandit RL agent (web.waf_rl) — independent of the frozen
+    network-evasion RL core. Observability for the evasion learning."""
+    from web.waf_rl import WAF_RL
+
+    return WAF_RL.get().snapshot()
+
+
 @app.get("/api/tasks/{tid}/web")
 def web_result(tid: str) -> dict[str, Any]:
     """Full web scan result for a task (sitemap, WAF, findings)."""

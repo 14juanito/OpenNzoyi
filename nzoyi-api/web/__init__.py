@@ -66,6 +66,7 @@ async def scan(
     classes: list[str] | None = None,
     scope_hosts: list[str] | None = None,
     max_pages: int = 40,
+    rl: Any = None,
 ) -> WebScan:
     """Lance un scan web.
 
@@ -95,7 +96,8 @@ async def scan(
 
     dast = DastResult()
     if send is not None:
-        dast = await DastScanner(send, classes).scan(sm)
+        vendor = waf.vendor if waf else None
+        dast = await DastScanner(send, classes, rl=rl, waf_vendor=vendor).scan(sm)
 
     findings = passive + dast.to_findings()
     return WebScan(seed=seed, sitemap=sm, waf=waf, passive_findings=passive,

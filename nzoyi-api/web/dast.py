@@ -107,10 +107,13 @@ def _proves(klass: str, payload: str, resp: HttpResponse) -> str | None:
 
 class DastScanner:
     def __init__(self, send: Sender, classes: list[str] | None = None,
-                 max_variants: int = 16) -> None:
+                 max_variants: int = 16, rl: "Any | None" = None,
+                 waf_vendor: str | None = None) -> None:
         self.send = send
         self.classes = classes or DEFAULT_CLASSES
         self.max_variants = max_variants
+        self.rl = rl                    # web.waf_rl.WafEvasionLearner | None (optionnel)
+        self.waf_vendor = waf_vendor     # contexte d'état pour l'agent d'évasion
 
     async def _send(self, method, url, param, via, value) -> HttpResponse:
         res = self.send(method, url, param, via, value)
@@ -127,26 +130,53 @@ class DastScanner:
                     break  # un point vulnérable : on passe au suivant
         return result
 
+    def _order(self, klass: str, n: int) -> list[int]:
+        """Ordre d'essai des actions d'évasion : action 0 (payload nu) d'abord
+        — pour mesurer le blocage de base —, puis les tactiques. Sans agent RL :
+        ordre naturel (comportement d'origine, déterministe). Avec agent RL : les
+        tactiques connues comme efficaces d'abord (exploitation)."""
+        if self.rl is None:
+            return list(range(n))
+        from web.waf_rl import state_key
+        rest = self.rl.rank_rest(state_key(klass, self.waf_vendor), n)
+        return [0] + rest
+
     async def _probe_point(self, result: DastResult, klass: str, pt: dict) -> bool:
+        actions = P.evasion_action_space()
+        n = min(self.max_variants, len(actions))
+        state = None
+        if self.rl is not None:
+            from web.waf_rl import state_key
+            state = state_key(klass, self.waf_vendor)
         for base in P.BASE_PAYLOADS.get(klass, []):
             base_blocked = False
-            for i, var in enumerate(P.variants(klass, base, self.max_variants)):
-                resp = await self._send(pt["method"], pt["url"], pt["param"], pt["via"], var.value)
+            seen_vals: set[str] = set()
+            for idx in self._order(klass, len(actions))[:n]:
+                tac = actions[idx]
+                value = P.mutate(base, tac)
+                if value in seen_vals:       # tactique sans effet sur ce payload
+                    continue
+                seen_vals.add(value)
+                resp = await self._send(pt["method"], pt["url"], pt["param"], pt["via"], value)
                 result.tests += 1
                 blocked = is_blocked(resp)
                 if blocked:
                     result.blocked += 1
-                    if not var.tactics:
+                    if not tac:
                         base_blocked = True
+                    if self.rl is not None:
+                        self.rl.update(state, idx, -1.0)     # bloqué
                     continue
-                proof = _proves(klass, var.value, resp)
+                proof = _proves(klass, value, resp)
+                if self.rl is not None:
+                    self.rl.update(state, idx, 1.0 if proof else 0.3)  # preuve / évasion seule
                 if proof:
-                    bypassed = base_blocked and bool(var.tactics)
+                    bypassed = base_blocked and bool(tac)
                     if bypassed:
                         result.bypassed += 1
                     result.findings.append(DastFinding(
                         klass=klass, url=pt["url"], param=pt["param"], via=pt["via"],
-                        payload=var.value, tactics=var.tactics, waf_bypassed=bypassed,
+                        payload=value, tactics=tac, waf_bypassed=bypassed,
                         evidence=proof))
                     return True
         return False

@@ -45,21 +45,28 @@ class WebAppAgent:
                   responses: list[HttpResponse] | None = None,
                   classes: list[str] | None = None, max_pages: int = 40,
                   live: bool = False, render: bool = False,
-                  auth: dict | None = None, timeout: float = 10.0) -> dict[str, Any]:
+                  auth: dict | None = None, timeout: float = 10.0,
+                  learn: bool = True) -> dict[str, Any]:
         host = _host_of(seed)
         decision = self.scope_gate.check(host)
         if not decision.allowed:
             return {"ran": False, "reason": decision.reason, "seed": seed, "findings": 0}
 
+        # Agent RL d'évasion WAF (politique partagée) — actif pour les scans actifs.
+        rl = None
+        if learn:
+            from web.waf_rl import WAF_RL
+            rl = WAF_RL.get()
+
         if live and self.fetch is None and self.send is None:
             # Scan actif réel : crawl + DAST httpx/Playwright, gardé par périmètre.
             async with LiveSession([host], render=render, auth=auth, timeout=timeout) as (fetch, send):
                 result = await web_scan(seed, fetch=fetch, send=send, classes=classes,
-                                        scope_hosts=[host], max_pages=max_pages)
+                                        scope_hosts=[host], max_pages=max_pages, rl=rl)
         else:
             result = await web_scan(seed, responses=responses, fetch=self.fetch,
                                     send=self.send, classes=classes,
-                                    scope_hosts=[host], max_pages=max_pages)
+                                    scope_hosts=[host], max_pages=max_pages, rl=rl)
 
         # Nœud fact « web » résumant la surface découverte.
         fact = self.graph.add_node(

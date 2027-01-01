@@ -105,6 +105,13 @@ _COMBOS = [
 ]
 
 
+def evasion_action_space() -> list[tuple[str, ...]]:
+    """Espace d'action d'évasion WAF (ordre stable) : payload nu, puis chaque
+    tactique simple, puis les combinaisons. L'indice sert d'action à l'agent RL
+    d'évasion WAF (``web.waf_rl``) — distinct et indépendant du cœur RL réseau."""
+    return [()] + [(t,) for t in TACTIC_ORDER] + list(_COMBOS)
+
+
 @dataclass
 class PayloadVariant:
     klass: str
@@ -141,11 +148,8 @@ def variants(klass: str, base: str | None = None, max_variants: int = 24) -> lis
         out.append(PayloadVariant(klass=klass, base=b, tactics=tac, value=val))
 
     for b in bases:
-        _add(b, ())
-        for t in TACTIC_ORDER:
-            _add(b, (t,))
-        for combo in _COMBOS:
-            _add(b, combo)
+        for tac in evasion_action_space():
+            _add(b, tac)
         if len(out) >= max_variants:
             break
     return out[:max_variants]
