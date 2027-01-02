@@ -166,6 +166,22 @@ def enrich(product: str, version: str | None = None) -> dict[str, Any]:
             "cves": GLOBAL_ENRICHER.enrich(product, version)}
 
 
+@app.get("/api/intel/prioritize")
+def intel_prioritize(product: str, version: str | None = None) -> dict[str, Any]:
+    """Priorisation edge-first : CVE enrichies (EPSS, score, edge/EOL), triées.
+
+    Va au-delà de CISA KEV : EPSS (probabilité d'exploitation) + classification
+    des équipements de périphérie + repérage EOL → « quoi corriger d'abord »."""
+    from enrichment.cve import GLOBAL_ENRICHER
+    from enrichment.edge_intel import classify_edge, is_eol, prioritize
+
+    cves = prioritize(GLOBAL_ENRICHER.enrich(product, version), product, version)
+    return {"product": product, "version": version,
+            "edge": classify_edge(product), "eol": is_eol(product, version),
+            "critical_now": [c for c in cves if c.get("priority") == "critical_now"],
+            "cves": cves}
+
+
 # ── external resource gateway (single audited egress for agents) ─────────
 from enrichment.resources import GLOBAL_RESOURCES  # noqa: E402
 

@@ -347,7 +347,8 @@ class Dispatcher:
                 if product:
                     cves = GLOBAL_ENRICHER.enrich(product, p.get("version"))
                     if cves:
-                        p["cves"] = cves
+                        from enrichment.edge_intel import prioritize
+                        p["cves"] = prioritize(cves, product, p.get("version"))
                 self.assets.add("service", f"{host_of(intent.target)}:{p['port']}",
                                 metadata=p)
             fact = self.graph.add_node(
