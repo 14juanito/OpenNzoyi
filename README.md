@@ -10,7 +10,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/statut-outil%20d'audit%20autonome-F59E0B?style=for-the-badge&labelColor=1F2937" alt="Statut">
   <img src="https://img.shields.io/badge/refonte-7%2F7%20phases-10B981?style=for-the-badge&labelColor=1F2937" alt="Phases">
-  <img src="https://img.shields.io/badge/tests-72%20+%2045-10B981?style=for-the-badge&labelColor=1F2937" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-72%20+%20184-10B981?style=for-the-badge&labelColor=1F2937" alt="Tests">
 </p>
 
 <p align="center">
@@ -159,6 +159,49 @@ Les migrations PostgreSQL s'appliquent automatiquement au démarrage. Les
 binaires offensifs (nmap, nuclei, …) ne sont pas inclus dans les images :
 installez-les dans votre lab (voir [`docs/LAB_SETUP.md`](docs/LAB_SETUP.md)).
 
+### Démarrage natif (sans build d'image)
+
+Postgres en conteneur, les trois services en natif (utile en machine à disque
+contraint ou sans GPU) :
+
+```bash
+docker compose up -d db
+( cd db && NZOYI_DATABASE_URL=postgresql://nzoyi:nzoyi@localhost:5432/nzoyi alembic upgrade head )
+
+export NZOYI_DATABASE_URL=postgresql://nzoyi:nzoyi@localhost:5432/nzoyi
+( cd nzoyi-core && uvicorn api:app --host 127.0.0.1 --port 8800 )          # RL
+( cd nzoyi-api  && NZOYI_CORE_URL=http://127.0.0.1:8800 \
+                   uvicorn server:app --host 127.0.0.1 --port 8000 )        # API
+( cd nzoyi-web  && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev )  # UI
+```
+
+Panel LLM local (Ollama) — le planner lit l'environnement du **process API** ;
+`NZOYI_OPENAI_COMPAT_API_KEY` doit être **non vide** sinon repli déterministe
+silencieux (aucun appel LLM) :
+
+```bash
+export NZOYI_LLM_PROVIDER=openai_compatible
+export NZOYI_OPENAI_COMPAT_BASE_URL=http://127.0.0.1:11434/v1
+export NZOYI_OPENAI_COMPAT_MODEL=<tag Ollama>       # cf. `ollama list`
+export NZOYI_OPENAI_COMPAT_API_KEY=ollama-local     # non vide = LLM en boucle
+```
+
+### Dépannage
+
+- **UI — `TypeError: Cannot read properties of undefined (reading 'call')`**
+  (typiquement sur `<Header />` / `<Sidebar />` dans `app/layout.tsx`) : cache de
+  build Next corrompu, généralement après un changement de commit
+  (`git reset --hard`, `git checkout`) alors que `next dev` tournait. **Ce n'est
+  pas un bug source** (le build de production passe). Correctif :
+
+  ```bash
+  cd nzoyi-web && npm run dev:clean      # = rm -rf .next node_modules/.cache && next dev
+  ```
+
+- **`verify.sh` affiche des échecs de clé étrangère** : `NZOYI_DATABASE_URL` est
+  exportée dans le shell de test alors que les tests tournent en mémoire.
+  Lancer dans un shell propre : `env -u NZOYI_DATABASE_URL bash scripts/verify.sh`.
+
 ### En ligne de commande
 
 ```bash
@@ -184,6 +227,14 @@ choisit l'outil au sein de la phase.
 | **lateral** | impacket · evil-winrm · chisel |
 | **evasion** | sdn-toolkit · iodine · scapy |
 | **post** | mimikatz · winpeas · rubeus · certipy |
+
+Au-delà du catalogue, deux surfaces dédiées alimentent le même graphe de
+findings : **Web** (`nzoyi-api/web/` — crawl, DAST live, fuzzing d'API,
+OAST/OOB, exposition de secrets/SCA, surface LLM, évasion WAF par bandit) et
+**Active Directory** (`agents/ad_agent.py`). La stratégie (planner, triage,
+rationale) s'appuie sur un **panel LLM multi-fournisseur** (`nzoyi/llm/`,
+Anthropic ou tout endpoint OpenAI-compatible dont Ollama local), avec **repli
+déterministe** systématique et rotation optionnelle pour le benchmark.
 
 ---
 
@@ -235,13 +286,18 @@ OpenNzoyi/
 ├── nzoyi-core/                 # microservice RL (FastAPI, sans LLM)
 │   └── evasion/                # q_learner, state (1512), action/phase, policy_store
 ├── nzoyi-api/                  # orchestrateur
-│   ├── agents/                 # planner, dispatcher, noise_governor, evaluation
+│   ├── agents/                 # planner, dispatcher, web_agent, ad_agent, oast_agent,
+│   │                           #   llm_planner, llm_discovery, evaluation, noise_governor
+│   ├── web/                    # surface web : crawler, dast, fuzzer, oob, exposure,
+│   │                           #   waf + waf_rl (évasion WAF par bandit), llm_scan
 │   ├── tools/implementations/  # catalogue (wrappers)
 │   ├── gates/                  # scope, interception, budget, untrusted, lifecycle
 │   ├── evidence/               # mitm_proxy (8788), capture
 │   ├── graph/                  # exploration + assets
-│   ├── server.py               # API HTTP + SSE
+│   ├── server.py               # API HTTP + SSE (+ /api/llm/profiles|rotation, /web/agent)
 │   └── main.py                 # CLI
+├── nzoyi/llm/                  # panel LLM multi-fournisseur : backend_resolver, rotation,
+│                               #   backends/{anthropic,openai_compat} — repli déterministe
 ├── nzoyi-web/                  # UI Next.js 15 (palette OpenNzoyi)
 ├── db/migrations/              # Alembic (13 tables)
 ├── scripts/
@@ -259,7 +315,8 @@ bash scripts/verify.sh
 #   [1/4] 72 tests d'origine (non-régression)
 #   [2/4] 0 référence LLM dans nzoyi-core/evasion/
 #   [3/4] smoke microservice RL
-#   [4/4] 45 tests nzoyi-api (outils, graphe, boucle E2E, gates, serveur)
+#   [4/4] suite nzoyi-api complète — 184 passed / 1 skipped
+#         (outils, graphe, E2E, gates, serveur, web/AD, panel LLM)
 ```
 
 ---
