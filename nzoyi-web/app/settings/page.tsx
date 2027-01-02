@@ -23,9 +23,10 @@ function LlmSection() {
   const [active, setActive] = useState<LlmActive | null>(null);
   const [profiles, setProfiles] = useState<LlmProfile[]>([]);
   const [provider, setProvider] = useState<LlmProvider>("openai_compatible");
-  const [name, setName] = useState("Ollama local");
-  const [model, setModel] = useState("");
+  const [name, setName] = useState("llama3.2 (rapide)");
+  const [model, setModel] = useState("llama3.2:3b");
   const [baseUrl, setBaseUrl] = useState(OLLAMA_BASE);
+  const [maxTokens, setMaxTokens] = useState("256");
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<LlmTestResp | null>(null);
@@ -43,6 +44,7 @@ function LlmSection() {
         provider,
         model: model.trim(),
         base_url: provider === "openai_compatible" ? baseUrl.trim() : "",
+        max_tokens: maxTokens ? Number(maxTokens) : undefined,
         api_key: apiKey.trim() || undefined,
       });
       const act = await api.activateLlmProfile(prof.id);
@@ -80,6 +82,7 @@ function LlmSection() {
           <span className="font-mono text-xs">{active.provider}</span>
           {active.model && <span className="font-mono text-xs text-nzoyi-slate">{active.model}</span>}
           {active.base_url && <span className="font-mono text-xs text-nzoyi-slate">{active.base_url}</span>}
+          {active.max_tokens ? <span className="font-mono text-xs text-nzoyi-slate">{active.max_tokens} tok</span> : null}
           <span className="flex items-center gap-2 text-xs"><Dot on={active.has_key} />
             clé {active.has_key ? "présente" : "absente"}</span>
         </div>
@@ -112,6 +115,11 @@ function LlmSection() {
             <input className="input font-mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
           </div>
         )}
+        <div>
+          <label className="label">Max tokens <span className="text-nzoyi-slate">(réponse — plus bas = plus rapide)</span></label>
+          <input className="input" type="number" min={16} max={8192} value={maxTokens}
+                 onChange={(e) => setMaxTokens(e.target.value)} placeholder="256" />
+        </div>
         <div className="sm:col-span-2">
           <label className="label">
             Clé API {provider === "openai_compatible" && <span className="text-nzoyi-slate">(optionnelle pour Ollama — dummy auto)</span>}

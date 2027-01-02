@@ -100,6 +100,8 @@ def _apply_llm_config_to_env(conf: dict[str, Any]) -> None:
             os.environ["NZOYI_OPENAI_COMPAT_BASE_URL"] = conf["base_url"]
         if conf.get("model"):
             os.environ["NZOYI_OPENAI_COMPAT_MODEL"] = conf["model"]
+        if conf.get("max_tokens"):
+            os.environ["NZOYI_OPENAI_COMPAT_MAX_TOKENS"] = str(int(conf["max_tokens"]))
         # Ollama ignore la clé mais le resolver exige une clé non vide.
         os.environ.setdefault("NZOYI_OPENAI_COMPAT_API_KEY", "ollama-local")
     elif provider == "anthropic" and conf.get("model"):
@@ -129,11 +131,32 @@ def _active_profile(conf: dict[str, Any] | None = None) -> dict[str, Any] | None
     return None
 
 
+def _default_llm_config() -> dict[str, Any]:
+    """Config par défaut (premier démarrage) : llama3.2:3b, rapide, sortie bornée."""
+    pid = str(uuid.uuid4())
+    return {
+        "profiles": [{
+            "id": pid, "name": "llama3.2 (rapide)", "provider": "openai_compatible",
+            "model": "llama3.2:3b", "base_url": "http://127.0.0.1:11434/v1",
+            "max_tokens": 256,
+        }],
+        "active_id": pid,
+    }
+
+
 def _llm_bootstrap() -> None:
-    """Au chargement du process : re-injecte secrets + config LLM persistés."""
+    """Au chargement du process : re-injecte secrets + config LLM persistés.
+
+    Sème un profil llama3.2:3b par défaut si aucune config n'existe encore
+    (jamais d'écrasement d'une config existante).
+    """
     for _name in _ENV_SECRET_NAMES:
         _bridge_secret_to_env(_name)
-    prof = _active_profile()
+    conf = _load_llm_config()
+    if not conf.get("profiles"):
+        conf = _default_llm_config()
+        _save_llm_config(conf)
+    prof = _active_profile(conf)
     if prof:
         _apply_llm_config_to_env(prof)
 
@@ -1112,22 +1135,27 @@ class LlmProfileIn(BaseModel):
     provider: str = Field("openai_compatible", pattern="^(anthropic|openai_compatible)$")
     model: str = ""
     base_url: str = ""
+    max_tokens: int | None = Field(default=None, ge=16, le=8192)
     api_key: str | None = None  # stocké en secret, jamais relu en clair
 
 
 def _llm_active_view() -> dict[str, Any]:
     prof = _active_profile() or {}
     provider = os.environ.get("NZOYI_LLM_PROVIDER", prof.get("provider") or "anthropic")
+    max_tokens: int | None = None
     if provider == "openai_compatible":
         model = os.environ.get("NZOYI_OPENAI_COMPAT_MODEL", prof.get("model") or "")
         base_url = os.environ.get("NZOYI_OPENAI_COMPAT_BASE_URL", prof.get("base_url") or "")
         has_key = bool(os.environ.get("NZOYI_OPENAI_COMPAT_API_KEY"))
+        mt = os.environ.get("NZOYI_OPENAI_COMPAT_MAX_TOKENS") or prof.get("max_tokens")
+        max_tokens = int(mt) if mt else None
     else:
         model = os.environ.get("NZOYI_ANTHROPIC_MODEL", prof.get("model") or "claude-sonnet-5")
         base_url = ""
         has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
     return {
         "provider": provider, "model": model, "base_url": base_url,
+        "max_tokens": max_tokens,
         "has_key": has_key, "backend_ready": _strategic_backend() is not None,
         "active_id": (_active_profile() or {}).get("id"),
     }
@@ -1146,7 +1174,7 @@ def create_llm_profile(body: LlmProfileIn) -> dict[str, Any]:
     conf = _load_llm_config()
     profiles = conf.get("profiles", [])
     prof = {"id": str(uuid.uuid4()), "name": body.name, "provider": body.provider,
-            "model": body.model, "base_url": body.base_url}
+            "model": body.model, "base_url": body.base_url, "max_tokens": body.max_tokens}
     profiles.append(prof)
     conf["profiles"] = profiles
     # Clé → secret manager (+ pont env), jamais persistée dans le profil.

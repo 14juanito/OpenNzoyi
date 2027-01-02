@@ -61,9 +61,9 @@ export type GraphData = {
 export type ChatMsg = { role: "user" | "assistant"; text: string; ts: string; source?: "llm" | "fallback" };
 
 export type LlmProvider = "anthropic" | "openai_compatible";
-export type LlmProfile = { id: string; name: string; provider: LlmProvider; model: string; base_url: string };
+export type LlmProfile = { id: string; name: string; provider: LlmProvider; model: string; base_url: string; max_tokens?: number | null };
 export type LlmActive = {
-  provider: LlmProvider; model: string; base_url: string;
+  provider: LlmProvider; model: string; base_url: string; max_tokens?: number | null;
   has_key: boolean; backend_ready: boolean; active_id?: string | null;
 };
 export type LlmProfilesResp = { profiles: LlmProfile[]; active_id: string | null; active: LlmActive };
@@ -250,7 +250,7 @@ export const api = {
   // panel LLM
   llmProfiles: () => fetch(`${API_URL}/api/llm/profiles`).then(j<LlmProfilesResp>),
   llmActive: () => fetch(`${API_URL}/api/llm/active`).then(j<LlmActive>),
-  createLlmProfile: (body: { name: string; provider: LlmProvider; model: string; base_url?: string; api_key?: string }) =>
+  createLlmProfile: (body: { name: string; provider: LlmProvider; model: string; base_url?: string; max_tokens?: number | null; api_key?: string }) =>
     fetch(`${API_URL}/api/llm/profiles`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
