@@ -4,8 +4,29 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Palette claire (défaut) — triplets RGB pour l'alpha Tailwind. */
 :root {
   color-scheme: light;
+  --nz-orange: 245 158 11;
+  --nz-amber: 234 179 8;
+  --nz-ink: 31 41 55;
+  --nz-slate: 107 114 128;
+  --nz-bg: 248 249 250;
+  --nz-card: 255 255 255;
+  --nz-success: 16 185 129;
+  --nz-danger: 239 68 68;
+  --nz-border: 229 231 235;
+}
+
+/* Palette sombre — fond ardoise profond, texte clair, accents conservés. */
+.dark {
+  color-scheme: dark;
+  --nz-ink: 226 232 240;
+  --nz-slate: 148 163 184;
+  --nz-bg: 15 20 30;
+  --nz-card: 24 30 43;
+  --nz-danger: 248 113 113;
+  --nz-border: 42 50 66;
 }
 
 body {
@@ -30,13 +51,13 @@ body {
   }
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 rounded-xl border
-           border-nzoyi-border bg-white px-4 py-2.5 text-sm font-medium
+           border-nzoyi-border bg-nzoyi-card px-4 py-2.5 text-sm font-medium
            text-nzoyi-ink transition hover:bg-nzoyi-bg;
   }
   .input {
-    @apply w-full rounded-xl border border-nzoyi-border bg-white px-3.5 py-2.5
-           text-sm outline-none transition focus:border-nzoyi-orange
-           focus:ring-2 focus:ring-nzoyi-orange/20;
+    @apply w-full rounded-xl border border-nzoyi-border bg-nzoyi-card px-3.5 py-2.5
+           text-nzoyi-ink placeholder:text-nzoyi-slate outline-none transition
+           focus:border-nzoyi-orange focus:ring-2 focus:ring-nzoyi-orange/20;
   }
   .label { @apply mb-1.5 block text-sm font-medium text-nzoyi-ink; }
 }

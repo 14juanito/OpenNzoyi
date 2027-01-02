@@ -105,7 +105,7 @@ export default function LlmPage() {
           <div className="flex flex-wrap gap-2">
             {PRESETS.map((p) => (
               <button key={p.model} onClick={() => applyPreset(p)}
-                className="rounded-full border border-nzoyi-border bg-white px-3 py-1 text-xs text-nzoyi-ink transition hover:border-nzoyi-orange hover:text-nzoyi-orange">
+                className="rounded-full border border-nzoyi-border bg-nzoyi-card px-3 py-1 text-xs text-nzoyi-ink transition hover:border-nzoyi-orange hover:text-nzoyi-orange">
                 {p.label}
               </button>
             ))}

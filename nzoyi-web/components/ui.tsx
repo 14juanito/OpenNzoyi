@@ -58,7 +58,7 @@ export function SegmentedTabs({
   tabs: string[]; active: string; onChange: (t: string) => void;
 }) {
   return (
-    <div className="inline-flex items-center gap-1 rounded-full border border-nzoyi-border bg-white p-1">
+    <div className="inline-flex items-center gap-1 rounded-full border border-nzoyi-border bg-nzoyi-card p-1">
       {tabs.map((t) => (
         <button
           key={t}
@@ -92,7 +92,7 @@ export function CircularGauge({
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#E5E7EB" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgb(var(--nz-border))" strokeWidth={stroke} />
         <circle
           cx={size / 2} cy={size / 2} r={r} fill="none" stroke={col} strokeWidth={stroke}
           strokeLinecap="round" strokeDasharray={`${dash} ${c}`}
@@ -197,10 +197,10 @@ export function Sparkline({
         </linearGradient>
       </defs>
       <path d={area} fill="url(#spark)" />
-      <path d={d} fill="none" stroke="#1F2937" strokeWidth={2.5} strokeLinecap="round" />
+      <path d={d} fill="none" stroke="rgb(var(--nz-ink))" strokeWidth={2.5} strokeLinecap="round" />
       {data.map((_, i) => (
         <circle key={i} cx={xs[i]} cy={ys[i]} r={highlight === i ? 5 : 3}
-                fill={highlight === i ? "#F59E0B" : "#fff"} stroke="#1F2937" strokeWidth={2} />
+                fill={highlight === i ? "#F59E0B" : "rgb(var(--nz-card))"} stroke="rgb(var(--nz-ink))" strokeWidth={2} />
       ))}
     </svg>
   );
@@ -209,7 +209,7 @@ export function Sparkline({
 /* ───────────────────────────── chip / puce ───────────────────────────── */
 export function Chip({ dot, children }: { dot?: string; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-2 rounded-xl border border-nzoyi-border bg-white px-3 py-2 text-sm">
+    <span className="inline-flex items-center gap-2 rounded-xl border border-nzoyi-border bg-nzoyi-card px-3 py-2 text-sm">
       {dot && <span className="h-2 w-2 rounded-full" style={{ background: dot }} />}
       {children}
     </span>
@@ -222,7 +222,7 @@ export function IconButton({
 }: { children: ReactNode; onClick?: () => void; title?: string }) {
   return (
     <button onClick={onClick} title={title}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-nzoyi-border bg-white text-nzoyi-slate transition hover:text-nzoyi-ink">
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-nzoyi-border bg-nzoyi-card text-nzoyi-slate transition hover:text-nzoyi-ink">
       {children}
     </button>
   );

@@ -2,6 +2,7 @@ import type { Config } from "tailwindcss";
 
 // Palette OpenNzoyi — extraite du logo (abeille orange sur fond clair).
 const config: Config = {
+  darkMode: "class",
   content: [
     "./app/**/*.{ts,tsx}",
     "./components/**/*.{ts,tsx}",
@@ -9,16 +10,18 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // Tokens pilotés par variables CSS (voir globals.css) → thème clair/sombre
+        // swappable via la classe `.dark` sur <html>, sans toucher les composants.
         nzoyi: {
-          orange: "#F59E0B",   // accent principal (abeille)
-          amber: "#EAB308",    // variante accent
-          ink: "#1F2937",      // noir profond (texte / structure)
-          slate: "#6B7280",    // texte secondaire
-          bg: "#F8F9FA",       // fond principal
-          card: "#FFFFFF",     // cartes
-          success: "#10B981",  // succès
-          danger: "#EF4444",   // alerte
-          border: "#E5E7EB",
+          orange: "rgb(var(--nz-orange) / <alpha-value>)",   // accent principal (abeille)
+          amber: "rgb(var(--nz-amber) / <alpha-value>)",     // variante accent
+          ink: "rgb(var(--nz-ink) / <alpha-value>)",         // texte / structure
+          slate: "rgb(var(--nz-slate) / <alpha-value>)",     // texte secondaire
+          bg: "rgb(var(--nz-bg) / <alpha-value>)",           // fond principal
+          card: "rgb(var(--nz-card) / <alpha-value>)",       // cartes
+          success: "rgb(var(--nz-success) / <alpha-value>)", // succès
+          danger: "rgb(var(--nz-danger) / <alpha-value>)",   // alerte
+          border: "rgb(var(--nz-border) / <alpha-value>)",
         },
       },
       fontFamily: {

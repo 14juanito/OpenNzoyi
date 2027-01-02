@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export function Header() {
   return (
@@ -14,15 +15,7 @@ export function Header() {
       </div>
 
       <div className="flex items-center gap-2">
-        {/* bascule de thème (visuel) */}
-        <span className="flex items-center gap-2 rounded-full bg-nzoyi-ink px-1 py-1 text-white">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-3.5 w-3.5">
-              <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <span className="h-5 w-5 rounded-full bg-white" />
-        </span>
+        <ThemeToggle />
 
         <Link href="/tasks/new"
               className="flex h-9 w-9 items-center justify-center rounded-full bg-nzoyi-ink text-white transition hover:brightness-110"

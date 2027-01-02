@@ -141,7 +141,7 @@ export default function Dashboard() {
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <Chip dot="#F59E0B">Re-test findings · {pending}</Chip>
-              <Chip dot="#1F2937">Enrichir CVE/KEV</Chip>
+              <Chip dot="rgb(var(--nz-ink))">Enrichir CVE/KEV</Chip>
             </div>
             <div className="mt-3 flex gap-2">
               <Link href="/chat" className="btn-primary flex-1">
@@ -177,7 +177,7 @@ export default function Dashboard() {
 
             <div className="mt-4 flex gap-6 text-sm">
               <KPI dot="#F59E0B" label="Progression" value={`${Math.round(covPct)}%`} />
-              <KPI dot="#1F2937" label="Étapes" value={tel ? `${tel.total_steps}` : "—"} />
+              <KPI dot="rgb(var(--nz-ink))" label="Étapes" value={tel ? `${tel.total_steps}` : "—"} />
               <KPI dot="#9CA3AF" label="En attente" value={`${pending}`} />
             </div>
 
@@ -248,7 +248,7 @@ function PhaseTimeline({ active, hasActivity }: { active: string; hasActivity: b
           return (
             <div key={p.key} className="flex flex-1 items-center gap-2">
               <span className={`flex-1 rounded-full px-3 py-1.5 text-center text-xs font-medium shadow-sm ${
-                on ? "bg-nzoyi-ink text-white" : "bg-white text-nzoyi-slate"}`}>
+                on ? "bg-nzoyi-ink text-white" : "bg-nzoyi-card text-nzoyi-slate"}`}>
                 {p.label}
               </span>
               {i < PHASES.length - 1 && (
