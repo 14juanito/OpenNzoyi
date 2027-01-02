@@ -1,178 +1,49 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, Secret, InterceptionRule, LlmProfile, LlmActive, LlmProvider, LlmTestResp } from "@/lib/api";
+import Link from "next/link";
+import { api, Secret, InterceptionRule } from "@/lib/api";
+
+function SectionIcon({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+         strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 text-nzoyi-orange">
+      <path d={d} />
+    </svg>
+  );
+}
 
 export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Paramètres</h1>
-        <p className="text-sm text-nzoyi-slate">Modèle LLM, secrets chiffrés et règles d'interception</p>
+        <p className="text-sm text-nzoyi-slate">Modèle IA, secrets chiffrés et règles d'interception</p>
       </div>
-      <LlmSection />
+      <LlmLinkCard />
       <SecretsSection />
       <RulesSection />
     </div>
   );
 }
 
-const OLLAMA_BASE = "http://127.0.0.1:11434/v1";
-
-function LlmSection() {
-  const [active, setActive] = useState<LlmActive | null>(null);
-  const [profiles, setProfiles] = useState<LlmProfile[]>([]);
-  const [provider, setProvider] = useState<LlmProvider>("openai_compatible");
-  const [name, setName] = useState("llama3.2 (rapide)");
-  const [model, setModel] = useState("llama3.2:3b");
-  const [baseUrl, setBaseUrl] = useState(OLLAMA_BASE);
-  const [maxTokens, setMaxTokens] = useState("256");
-  const [apiKey, setApiKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [test, setTest] = useState<LlmTestResp | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  const load = () =>
-    api.llmProfiles().then((r) => { setProfiles(r.profiles); setActive(r.active); }).catch(() => {});
-  useEffect(() => { load(); }, []);
-
-  async function saveActivate() {
-    setBusy(true); setMsg(null); setTest(null);
-    try {
-      const prof = await api.createLlmProfile({
-        name: name.trim() || provider,
-        provider,
-        model: model.trim(),
-        base_url: provider === "openai_compatible" ? baseUrl.trim() : "",
-        max_tokens: maxTokens ? Number(maxTokens) : undefined,
-        api_key: apiKey.trim() || undefined,
-      });
-      const act = await api.activateLlmProfile(prof.id);
-      setActive(act); setApiKey(""); setMsg("Profil enregistré et activé.");
-      await load();
-    } catch (e: any) {
-      setMsg(e.message || "Échec de l'enregistrement");
-    } finally { setBusy(false); }
-  }
-
-  async function runTest() {
-    setBusy(true); setTest(null);
-    try { setTest(await api.llmTest()); }
-    catch (e: any) { setTest({ ok: false, error: e.message }); }
-    finally { setBusy(false); }
-  }
-
-  const Dot = ({ on }: { on: boolean }) => (
-    <span className={`inline-block h-2.5 w-2.5 rounded-full ${on ? "bg-nzoyi-success" : "bg-nzoyi-danger"}`} />
-  );
-
+function LlmLinkCard() {
   return (
-    <div className="card">
-      <h2 className="mb-1 font-semibold">Modèle LLM (couche stratégique)</h2>
-      <p className="mb-4 text-sm text-nzoyi-slate">
-        Provider du planner, du chat main agent et du triage. Jamais dans la
-        boucle d'évasion RL. Repli déterministe garanti si indisponible.
-      </p>
-
-      {active && (
-        <div className="mb-4 flex flex-wrap items-center gap-4 rounded-lg border border-nzoyi-border bg-nzoyi-bg/50 px-4 py-3 text-sm">
-          <span className="flex items-center gap-2"><Dot on={active.backend_ready} />
-            Backend {active.backend_ready ? "prêt" : "non prêt"}</span>
-          <span className="text-nzoyi-slate">·</span>
-          <span className="font-mono text-xs">{active.provider}</span>
-          {active.model && <span className="font-mono text-xs text-nzoyi-slate">{active.model}</span>}
-          {active.base_url && <span className="font-mono text-xs text-nzoyi-slate">{active.base_url}</span>}
-          {active.max_tokens ? <span className="font-mono text-xs text-nzoyi-slate">{active.max_tokens} tok</span> : null}
-          <span className="flex items-center gap-2 text-xs"><Dot on={active.has_key} />
-            clé {active.has_key ? "présente" : "absente"}</span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <Link href="/llm"
+      className="card flex items-center justify-between gap-4 transition hover:border-nzoyi-orange">
+      <div className="flex items-center gap-3">
+        <SectionIcon d="M9 3v2M15 3v2M9 19v2M15 19v2M3 9h2M3 15h2M19 9h2M19 15h2M6 6h12v12H6zM10 10h4v4h-4z" />
         <div>
-          <label className="label">Provider</label>
-          <select className="input" value={provider}
-                  onChange={(e) => {
-                    const p = e.target.value as LlmProvider; setProvider(p);
-                    if (p === "openai_compatible" && !baseUrl) setBaseUrl(OLLAMA_BASE);
-                  }}>
-            <option value="openai_compatible">OpenAI-compatible (Ollama local)</option>
-            <option value="anthropic">Anthropic</option>
-          </select>
-        </div>
-        <div>
-          <label className="label">Nom du profil</label>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div>
-          <label className="label">Modèle</label>
-          <input className="input font-mono" value={model} onChange={(e) => setModel(e.target.value)}
-                 placeholder={provider === "openai_compatible" ? "foundation-sec (cf. ollama list)" : "claude-sonnet-5"} />
-        </div>
-        {provider === "openai_compatible" && (
-          <div>
-            <label className="label">Base URL</label>
-            <input className="input font-mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-          </div>
-        )}
-        <div>
-          <label className="label">Max tokens <span className="text-nzoyi-slate">(réponse — plus bas = plus rapide)</span></label>
-          <input className="input" type="number" min={16} max={8192} value={maxTokens}
-                 onChange={(e) => setMaxTokens(e.target.value)} placeholder="256" />
-        </div>
-        <div className="sm:col-span-2">
-          <label className="label">
-            Clé API {provider === "openai_compatible" && <span className="text-nzoyi-slate">(optionnelle pour Ollama — dummy auto)</span>}
-          </label>
-          <input className="input" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-                 placeholder={provider === "anthropic" ? "sk-ant-…" : "laisser vide pour Ollama"} />
+          <h2 className="font-semibold">Modèles IA</h2>
+          <p className="text-sm text-nzoyi-slate">Provider LLM (Ollama local, Anthropic…), test et activation.</p>
         </div>
       </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button className="btn-primary" onClick={saveActivate} disabled={busy}>
-          {busy ? "…" : "Enregistrer & activer"}
-        </button>
-        <button className="btn-ghost" onClick={runTest} disabled={busy}>Tester le modèle</button>
-        {msg && <span className="text-sm text-nzoyi-slate">{msg}</span>}
-        {test && (
-          <span className={`text-sm ${test.ok ? "text-nzoyi-success" : "text-nzoyi-danger"}`}>
-            {test.ok ? `OK · ${test.latency_ms} ms · « ${test.sample} »` : `Échec : ${test.error}`}
-          </span>
-        )}
-      </div>
-      {test && !test.ok && test.hint && (
-        <p className="mt-2 flex items-start gap-2 rounded-lg border border-nzoyi-amber/40 bg-nzoyi-amber/10 px-3 py-2 text-xs text-nzoyi-ink">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
-               className="mt-0.5 h-4 w-4 shrink-0 text-nzoyi-amber">
-            <path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0012 2z"
-                  strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span>{test.hint}</span>
-        </p>
-      )}
-
-      {profiles.length > 0 && (
-        <ul className="mt-4 divide-y divide-nzoyi-border/60">
-          {profiles.map((p) => (
-            <li key={p.id} className="flex items-center justify-between py-2.5 text-sm">
-              <span className="font-mono text-xs">
-                {active?.active_id === p.id && <span className="mr-2 text-nzoyi-success">●</span>}
-                {p.name} · {p.provider} · {p.model || "—"} {p.base_url && `· ${p.base_url}`}
-              </span>
-              <span className="flex gap-3">
-                {active?.active_id !== p.id && (
-                  <button onClick={() => api.activateLlmProfile(p.id).then(load)}
-                          className="text-xs text-nzoyi-orange hover:underline">Activer</button>
-                )}
-                <button onClick={() => api.deleteLlmProfile(p.id).then(load)}
-                        className="text-xs text-nzoyi-danger hover:underline">Supprimer</button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+      <span className="flex items-center gap-1 text-sm font-medium text-nzoyi-orange">
+        Gérer
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+             className="h-4 w-4"><path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </span>
+    </Link>
   );
 }
 
@@ -191,13 +62,16 @@ function SecretsSection() {
 
   return (
     <div className="card">
-      <h2 className="mb-1 font-semibold">Secrets (AES-256-GCM)</h2>
+      <div className="mb-1 flex items-center gap-2">
+        <SectionIcon d="M12 2a5 5 0 00-5 5v3H6a2 2 0 00-2 2v8a2 2 0 002 2h12a2 2 0 002-2v-8a2 2 0 00-2-2h-1V7a5 5 0 00-5-5zm-3 8V7a3 3 0 016 0v3z" />
+        <h2 className="font-semibold">Secrets (AES-256-GCM)</h2>
+      </div>
       <p className="mb-4 text-sm text-nzoyi-slate">
-        Clés LLM, proxies, identifiants — chiffrés au repos. Les valeurs ne sont
-        jamais réaffichées.
+        Proxies, identifiants, clés diverses — chiffrés au repos et persistés.
+        Les valeurs ne sont jamais réaffichées. (Les clés LLM se gèrent dans Modèles IA.)
       </p>
       <div className="mb-4 flex flex-wrap gap-2">
-        <input className="input max-w-[200px]" placeholder="NOM (ex. ANTHROPIC_API_KEY)"
+        <input className="input max-w-[220px]" placeholder="NOM (ex. PROXY_TOKEN)"
                value={name} onChange={(e) => setName(e.target.value)} />
         <input className="input max-w-[220px]" type="password" placeholder="valeur"
                value={value} onChange={(e) => setValue(e.target.value)} />
@@ -240,7 +114,10 @@ function RulesSection() {
 
   return (
     <div className="card">
-      <h2 className="mb-1 font-semibold">Règles d'interception</h2>
+      <div className="mb-1 flex items-center gap-2">
+        <SectionIcon d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        <h2 className="font-semibold">Règles d'interception</h2>
+      </div>
       <p className="mb-4 text-sm text-nzoyi-slate">
         Forcer approve / deny / require_human pour les commandes correspondant à
         une chaîne, une regex ou un préfixe argv.
@@ -269,7 +146,7 @@ function RulesSection() {
               <span className="font-mono text-xs">
                 <span className="rounded bg-nzoyi-ink/5 px-1.5 py-0.5">{r.rule_type}</span>{" "}
                 {Array.isArray(r.pattern) ? r.pattern.join(" ") : r.pattern}{" "}
-                → <span className={ACTION_CLS[r.action]}>{r.action}</span>
+                <span className="text-nzoyi-slate">→</span> <span className={ACTION_CLS[r.action]}>{r.action}</span>
               </span>
               <button onClick={() => api.deleteRule(r.id).then(load)}
                       className="text-xs text-nzoyi-danger hover:underline">Supprimer</button>

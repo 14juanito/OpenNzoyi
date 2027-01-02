@@ -1,9 +1,10 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, Task, Finding, GraphData, KillChain } from "@/lib/api";
 import { StatusDot, SeverityBadge } from "@/components/ui";
+import { Terminal, TermLine } from "@/components/terminal";
 
 const TaskGraph = dynamic(() => import("@/components/task-graph").then((m) => m.TaskGraph), {
   ssr: false,
@@ -18,7 +19,6 @@ export default function TaskDetail({ params }: { params: Promise<{ id: string }>
   const [tab, setTab] = useState<(typeof TABS)[number]>("Sessions");
   const [task, setTask] = useState<Task | null>(null);
   const [events, setEvents] = useState<Ev[]>([]);
-  const logRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api.getTask(id).then(setTask).catch(() => {});
@@ -33,10 +33,22 @@ export default function TaskDetail({ params }: { params: Promise<{ id: string }>
     return () => es.close();
   }, [id]);
 
-  useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [events]);
-
   const toolCalls = events.filter((e) => e.type === "tool_call");
   const findings = toolCalls.reduce((n, e) => n + (e.findings || 0), 0);
+  const running = task?.status === "running" || task?.status === "pending";
+
+  const termLines: TermLine[] = events.map((e) => {
+    const ts = (e.ts || "").slice(11, 19) || undefined;
+    if (e.type === "tool_call")
+      return {
+        ts,
+        kind: e.findings ? "warn" : e.ran ? "run" : "skip",
+        text: `${e.agent || "worker"} [${e.phase}] ${e.tool} → ${e.ran ? "exécuté" : "ignoré"}${e.reason ? " (" + e.reason + ")" : ""} · reward ${e.reward}${e.findings ? " · " + e.findings + " finding(s)" : ""}`,
+      };
+    if (e.type === "status") return { ts, kind: "ok" as const, text: `status: ${e.status}` };
+    if (e.type === "intent") return { ts, kind: "intent" as const, text: `intent ${e.phase} → ${e.target}` };
+    return { ts, kind: "info" as const, text: JSON.stringify(e) };
+  });
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -81,25 +93,13 @@ export default function TaskDetail({ params }: { params: Promise<{ id: string }>
               )}
             </div>
           </div>
-          <div className="card lg:col-span-2">
-            <div className="mb-3 flex items-center justify-between">
-              <p className="text-sm font-semibold">Flux live</p>
-              <span className="text-xs text-nzoyi-slate">{toolCalls.length} étapes · {findings} findings</span>
-            </div>
-            <div ref={logRef} className="max-h-[460px] overflow-y-auto rounded-xl bg-nzoyi-ink p-4 font-mono text-xs leading-relaxed text-white/90">
-              {events.length === 0 && <p className="text-white/50">En attente d'événements…</p>}
-              {events.map((e, i) => (
-                <div key={i} className="flex gap-2">
-                  <span className="text-white/40">{(e.ts || "").slice(11, 19)}</span>
-                  <span className={e.type === "tool_call" ? "text-nzoyi-orange" : e.type === "status" ? "text-nzoyi-success" : "text-white/70"}>
-                    {e.type === "tool_call"
-                      ? `${e.agent || "worker"} [${e.phase}] ${e.tool} → ${e.ran ? "run" : "skip"} ${e.reason || ""} (reward ${e.reward})`
-                      : e.type === "status" ? `status: ${e.status}`
-                      : e.type === "intent" ? `intent ${e.phase} ${e.target}` : JSON.stringify(e)}
-                  </span>
-                </div>
-              ))}
-            </div>
+          <div className="lg:col-span-2">
+            <Terminal
+              title="exploration"
+              subtitle={`${toolCalls.length} étapes · ${findings} findings`}
+              running={running}
+              lines={termLines}
+            />
           </div>
         </div>
       )}

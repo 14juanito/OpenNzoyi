@@ -3,34 +3,57 @@
 import { useState } from "react";
 import { api, WebScanSummary, WebResult } from "@/lib/api";
 import { SeverityBadge } from "@/components/ui";
-
-const CLASSES = ["xss", "sqli", "ssti", "lfi", "open_redirect", "ssrf", "cmdi"];
+import { Terminal, TermLine } from "@/components/terminal";
 
 export default function WebPage() {
-  const [seed, setSeed] = useState("");
-  const [tid, setTid] = useState("");
-  const [live, setLive] = useState(true);
-  const [render, setRender] = useState(false);
-  const [classes, setClasses] = useState<string[]>(["xss", "sqli", "ssti", "lfi", "open_redirect"]);
+  const [domain, setDomain] = useState("");
+  const [ip, setIp] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   const [summary, setSummary] = useState<WebScanSummary | null>(null);
   const [result, setResult] = useState<WebResult | null>(null);
+  const [lines, setLines] = useState<TermLine[]>([]);
 
-  const toggleClass = (c: string) =>
-    setClasses((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
+  const now = () => new Date().toTimeString().slice(0, 8);
+  const push = (kind: TermLine["kind"], text: string) =>
+    setLines((l) => [...l, { ts: now(), kind, text }]);
 
   const run = async () => {
-    if (!seed.trim()) return;
-    setBusy(true); setErr(null); setResult(null); setSummary(null);
-    const host = (() => { try { return new URL(seed).hostname; } catch { return "cible"; } })();
-    const taskId = tid.trim() || `web-${host}`;
+    const host = (ip.trim() || domain.trim());
+    if (!host) return;
+    setBusy(true); setResult(null); setSummary(null); setLines([]);
+    const seed = `http://${host}/`;
+    const taskId = `web-${domain.trim() || host}`;
+    push("cmd", `nzoyi web-scan ${seed}`);
+    push("info", `cible : ${domain.trim() || "—"} (${ip.trim() || "—"}) · périmètre : ${host}`);
+    push("info", "scan actif : crawl + analyse passive + WAF + DAST (avec évasion)…");
     try {
-      const s = await api.webScan(taskId, { seed: seed.trim(), live, render, classes });
+      const s = await api.webScan(taskId, {
+        seed,
+        live: true,
+        render: false,
+        classes: ["xss", "sqli", "ssti", "lfi", "open_redirect", "ssrf", "cmdi"],
+      });
       setSummary(s);
-      if (s.ran) setResult(await api.webResult(taskId).catch(() => null));
+      if (!s.ran) {
+        push("err", `refusé (hors périmètre) : ${s.reason || "scope"}`);
+        return;
+      }
+      const sm = s.sitemap;
+      push("ok", `sitemap : ${sm?.pages ?? 0} pages · ${sm?.forms ?? 0} formulaires · ${sm?.injectable_points ?? 0} points d'injection`);
+      if (s.waf?.detected) push("warn", `WAF détecté : ${s.waf.vendor || "inconnu"}`);
+      else push("skip", "WAF : non détecté");
+      if (s.passive) push("info", `analyse passive : ${s.passive} signal(aux)`);
+      const d = s.dast;
+      if (d) push("run", `DAST : ${d.tests} tests · ${d.blocked} bloqués · ${d.bypassed} contournés · ${d.vulnerable} vulnérables (bypass ${Math.round((d.bypass_rate || 0) * 100)}%)`);
+      const res = await api.webResult(taskId).catch(() => null);
+      setResult(res);
+      (res?.findings || []).forEach((f) => {
+        const k = f.severity === "critical" || f.severity === "high" ? "err" : "warn";
+        push(k, `${f.severity.toUpperCase()} · ${f.title}${f.matched_at ? " @ " + f.matched_at : ""}${f.waf_bypassed ? " [WAF contourné]" : ""} [${f.tool || "dast"}]`);
+      });
+      push("ok", `terminé : ${res?.findings?.length ?? 0} finding(s)`);
     } catch (e: any) {
-      setErr(e?.message || "échec du scan");
+      push("err", `échec du scan : ${e?.message || "erreur réseau"}`);
     } finally {
       setBusy(false);
     }
@@ -53,60 +76,42 @@ export default function WebPage() {
       <div>
         <h1 className="text-2xl font-bold">Audit web</h1>
         <p className="text-sm text-nzoyi-slate">
-          Crawl authentifié, analyse passive, détection WAF et DAST (avec évasion). Cibles autorisées uniquement.
+          Crawl, analyse passive, détection WAF et DAST avec évasion. Cibles autorisées (en lab) uniquement.
         </p>
       </div>
 
       <div className="card space-y-4">
         <div className="grid gap-3 md:grid-cols-2">
           <div>
-            <label className="text-xs text-nzoyi-slate">URL cible (seed)</label>
-            <input className="input mt-1 w-full" placeholder="http://10.0.0.5:8080/"
-                   value={seed} onChange={(e) => setSeed(e.target.value)} />
+            <label className="label">Nom de domaine</label>
+            <input className="input font-mono" placeholder="app.lab.local"
+                   value={domain} onChange={(e) => setDomain(e.target.value)} />
           </div>
           <div>
-            <label className="text-xs text-nzoyi-slate">ID de tâche (optionnel)</label>
-            <input className="input mt-1 w-full" placeholder="web-<hôte>"
-                   value={tid} onChange={(e) => setTid(e.target.value)} />
+            <label className="label">Adresse IP</label>
+            <input className="input font-mono" placeholder="10.0.0.5"
+                   value={ip} onChange={(e) => setIp(e.target.value)} />
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
-            Scan actif (live) — crawl + DAST réels
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={render} onChange={(e) => setRender(e.target.checked)} />
-            Navigateur headless (JS)
-          </label>
-        </div>
-
-        <div>
-          <p className="text-xs text-nzoyi-slate mb-1">Classes testées (DAST)</p>
-          <div className="flex flex-wrap gap-2">
-            {CLASSES.map((c) => (
-              <button key={c} onClick={() => toggleClass(c)}
-                className={`rounded-full px-3 py-1 text-xs border ${
-                  classes.includes(c)
-                    ? "bg-nzoyi-orange/10 border-nzoyi-orange text-nzoyi-orange"
-                    : "border-nzoyi-line text-nzoyi-slate"}`}>
-                {c}
-              </button>
-            ))}
-          </div>
-        </div>
-
+        <p className="text-xs text-nzoyi-slate">
+          L'IP est privilégiée comme cible ; le domaine définit le périmètre autorisé.
+          Au moins l'un des deux est requis.
+        </p>
         <div className="flex items-center gap-3">
-          <button className="btn btn-primary" onClick={run} disabled={busy || !seed.trim()}>
-            {busy ? "Scan en cours…" : "Lancer le scan"}
+          <button className="btn-primary" onClick={run} disabled={busy || (!domain.trim() && !ip.trim())}>
+            {busy ? "Scan en cours…" : "Lancer l'attaque"}
           </button>
-          {err && <span className="text-sm text-nzoyi-danger">{err}</span>}
           {summary && !summary.ran && (
             <span className="text-sm text-nzoyi-danger">Refusé : {summary.reason}</span>
           )}
         </div>
       </div>
+
+      {/* Terminal live — ce qui se passe en arrière-plan */}
+      {(lines.length > 0 || busy) && (
+        <Terminal title={`web-scan ${ip.trim() || domain.trim() || ""}`.trim()}
+                  subtitle="arrière-plan" running={busy} lines={lines} height="h-[360px]" />
+      )}
 
       {summary?.ran && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
@@ -124,7 +129,7 @@ export default function WebPage() {
           <h2 className="mb-3 text-lg font-semibold">Findings web ({result.findings.length})</h2>
           <div className="space-y-2">
             {result.findings.map((f) => (
-              <div key={f.id} className="flex items-start gap-3 rounded-lg border border-nzoyi-line p-3">
+              <div key={f.id} className="flex items-start gap-3 rounded-lg border border-nzoyi-border p-3">
                 <SeverityBadge severity={f.severity} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">

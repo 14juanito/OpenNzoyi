@@ -38,6 +38,11 @@ def _finding(kind: str, title: str, severity: str, url: str, detail: str,
 
 def analyze_response(resp: HttpResponse) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
+    # Anti-fiction : une réponse sans contact réel (status 0 = connexion échouée
+    # ou réponse synthétisée) ne doit JAMAIS produire de findings « en-tête
+    # manquant ». La cible n'a pas répondu — ne rien affirmer à son sujet.
+    if getattr(resp, "status", 0) == 0:
+        return out
     https = urlparse(resp.url).scheme == "https"
     hdr = {k.lower(): v for k, v in resp.headers.items()}
 

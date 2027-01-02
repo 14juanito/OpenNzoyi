@@ -24,6 +24,8 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -160,7 +162,16 @@ def _llm_bootstrap() -> None:
     if prof:
         _apply_llm_config_to_env(prof)
 
-app = FastAPI(title="NZOYI API", version="1.0.0")
+@asynccontextmanager
+async def _lifespan(_app: "FastAPI"):
+    # Amorçage au démarrage du serveur (pas à l'import) : réinjecte secrets +
+    # config LLM persistés et sème le profil par défaut. Hors import → aucune
+    # mutation globale d'os.environ / écriture disque en contexte de test.
+    _llm_bootstrap()
+    yield
+
+
+app = FastAPI(title="NZOYI API", version="1.0.0", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
 )
@@ -238,7 +249,6 @@ class TaskManager:
 
 
 MANAGER = TaskManager()
-_llm_bootstrap()
 
 
 # ── schemas ──────────────────────────────────────────────────────────────
