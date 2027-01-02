@@ -702,6 +702,7 @@ class WebScanIn(BaseModel):
     auth: dict[str, Any] | None = None   # {url,user_field,pass_field,username,password}
     fuzz: bool = False          # moteur de fuzzing d'API (candidats 0-day)
     triage: bool = False        # triage LLM local des findings (annote + classe)
+    llm_surface: bool = False   # surface d'attaque IA/LLM (OWASP LLM Top 10)
 
 
 @app.post("/api/tasks/{tid}/web/scan")
@@ -788,7 +789,8 @@ async def web_agent(tid: str, payload: WebScanIn) -> dict[str, Any]:
     summary = await agent.run(payload.seed, task_id=tid, responses=responses,
                               classes=payload.classes, live=payload.live,
                               render=payload.render, auth=payload.auth,
-                              fuzz=payload.fuzz, triage=payload.triage)
+                              fuzz=payload.fuzz, triage=payload.triage,
+                              llm_surface=payload.llm_surface)
     return {"task_id": tid, **summary}
 
 

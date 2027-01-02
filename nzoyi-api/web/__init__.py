@@ -68,6 +68,7 @@ async def scan(
     max_pages: int = 40,
     rl: Any = None,
     fuzz: bool = False,
+    llm_surface: bool = False,
 ) -> WebScan:
     """Lance un scan web.
 
@@ -106,7 +107,13 @@ async def scan(
         fuzz_res = await ApiFuzzer(send).fuzz(sm)
         fuzz_findings = fuzz_res.to_findings()
 
-    findings = passive + dast.to_findings() + fuzz_findings
+    llm_findings: list[dict[str, Any]] = []
+    if llm_surface and (send is not None or fetch is not None):
+        from web.llm_scan import LlmSurfaceScanner
+        llm_res = await LlmSurfaceScanner(send=send, fetch=fetch).scan(sm, seed)
+        llm_findings = llm_res.to_findings()
+
+    findings = passive + dast.to_findings() + fuzz_findings + llm_findings
     return WebScan(seed=seed, sitemap=sm, waf=waf, passive_findings=passive,
                    dast=dast, findings=findings)
 
