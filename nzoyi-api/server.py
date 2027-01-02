@@ -720,6 +720,7 @@ class WebScanIn(BaseModel):
     triage: bool = False        # triage LLM local des findings (annote + classe)
     llm_surface: bool = False   # surface d'attaque IA/LLM (OWASP LLM Top 10)
     exposure: bool = False      # fichiers sensibles + secrets + SCA + SSRF→IMDS
+    oob: bool = False           # OAST/OOB : vulns aveugles confirmées par callback
 
 
 @app.post("/api/tasks/{tid}/web/scan")
@@ -807,7 +808,8 @@ async def web_agent(tid: str, payload: WebScanIn) -> dict[str, Any]:
                               classes=payload.classes, live=payload.live,
                               render=payload.render, auth=payload.auth,
                               fuzz=payload.fuzz, triage=payload.triage,
-                              llm_surface=payload.llm_surface, exposure=payload.exposure)
+                              llm_surface=payload.llm_surface, exposure=payload.exposure,
+                              oob=payload.oob)
     return {"task_id": tid, **summary}
 
 

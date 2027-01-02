@@ -70,6 +70,7 @@ async def scan(
     fuzz: bool = False,
     llm_surface: bool = False,
     exposure: bool = False,
+    oob: bool = False,
 ) -> WebScan:
     """Lance un scan web.
 
@@ -120,7 +121,14 @@ async def scan(
         exp_res = await ExposureScanner(fetch=fetch).scan(seed, sitemap=sm)
         exp_findings = exp_res.to_findings()
 
-    findings = passive + dast.to_findings() + fuzz_findings + llm_findings + exp_findings
+    oob_findings: list[dict[str, Any]] = []
+    if oob and send is not None:
+        from web.oob import OobScanner
+        oob_res = await OobScanner(send).scan(sm)
+        oob_findings = oob_res.to_findings()
+
+    findings = (passive + dast.to_findings() + fuzz_findings + llm_findings
+                + exp_findings + oob_findings)
     return WebScan(seed=seed, sitemap=sm, waf=waf, passive_findings=passive,
                    dast=dast, findings=findings)
 
