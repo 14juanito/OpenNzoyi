@@ -46,7 +46,7 @@ class WebAppAgent:
                   classes: list[str] | None = None, max_pages: int = 40,
                   live: bool = False, render: bool = False,
                   auth: dict | None = None, timeout: float = 10.0,
-                  learn: bool = True) -> dict[str, Any]:
+                  learn: bool = True, fuzz: bool = False) -> dict[str, Any]:
         host = _host_of(seed)
         decision = self.scope_gate.check(host)
         if not decision.allowed:
@@ -62,11 +62,11 @@ class WebAppAgent:
             # Scan actif réel : crawl + DAST httpx/Playwright, gardé par périmètre.
             async with LiveSession([host], render=render, auth=auth, timeout=timeout) as (fetch, send):
                 result = await web_scan(seed, fetch=fetch, send=send, classes=classes,
-                                        scope_hosts=[host], max_pages=max_pages, rl=rl)
+                                        scope_hosts=[host], max_pages=max_pages, rl=rl, fuzz=fuzz)
         else:
             result = await web_scan(seed, responses=responses, fetch=self.fetch,
                                     send=self.send, classes=classes,
-                                    scope_hosts=[host], max_pages=max_pages, rl=rl)
+                                    scope_hosts=[host], max_pages=max_pages, rl=rl, fuzz=fuzz)
 
         # Nœud fact « web » résumant la surface découverte.
         fact = self.graph.add_node(

@@ -67,6 +67,7 @@ async def scan(
     scope_hosts: list[str] | None = None,
     max_pages: int = 40,
     rl: Any = None,
+    fuzz: bool = False,
 ) -> WebScan:
     """Lance un scan web.
 
@@ -99,7 +100,13 @@ async def scan(
         vendor = waf.vendor if waf else None
         dast = await DastScanner(send, classes, rl=rl, waf_vendor=vendor).scan(sm)
 
-    findings = passive + dast.to_findings()
+    fuzz_findings: list[dict[str, Any]] = []
+    if send is not None and fuzz:
+        from web.fuzzer import ApiFuzzer
+        fuzz_res = await ApiFuzzer(send).fuzz(sm)
+        fuzz_findings = fuzz_res.to_findings()
+
+    findings = passive + dast.to_findings() + fuzz_findings
     return WebScan(seed=seed, sitemap=sm, waf=waf, passive_findings=passive,
                    dast=dast, findings=findings)
 

@@ -700,6 +700,7 @@ class WebScanIn(BaseModel):
     live: bool = False          # scan actif réel (crawl + DAST) sous scope/gates
     render: bool = False        # crawl via navigateur headless (Playwright)
     auth: dict[str, Any] | None = None   # {url,user_field,pass_field,username,password}
+    fuzz: bool = False          # moteur de fuzzing d'API (candidats 0-day)
 
 
 @app.post("/api/tasks/{tid}/web/scan")
@@ -785,7 +786,8 @@ async def web_agent(tid: str, payload: WebScanIn) -> dict[str, Any]:
     agent = WebAppAgent(res.graph, res.assets, scope=scope, root_target=root)
     summary = await agent.run(payload.seed, task_id=tid, responses=responses,
                               classes=payload.classes, live=payload.live,
-                              render=payload.render, auth=payload.auth)
+                              render=payload.render, auth=payload.auth,
+                              fuzz=payload.fuzz)
     return {"task_id": tid, **summary}
 
 
