@@ -701,6 +701,7 @@ class WebScanIn(BaseModel):
     render: bool = False        # crawl via navigateur headless (Playwright)
     auth: dict[str, Any] | None = None   # {url,user_field,pass_field,username,password}
     fuzz: bool = False          # moteur de fuzzing d'API (candidats 0-day)
+    triage: bool = False        # triage LLM local des findings (annote + classe)
 
 
 @app.post("/api/tasks/{tid}/web/scan")
@@ -787,8 +788,16 @@ async def web_agent(tid: str, payload: WebScanIn) -> dict[str, Any]:
     summary = await agent.run(payload.seed, task_id=tid, responses=responses,
                               classes=payload.classes, live=payload.live,
                               render=payload.render, auth=payload.auth,
-                              fuzz=payload.fuzz)
+                              fuzz=payload.fuzz, triage=payload.triage)
     return {"task_id": tid, **summary}
+
+
+@app.get("/api/llm/triage-status")
+def llm_triage_status() -> dict[str, Any]:
+    """Disponibilité du triage LLM local (panel/colibri). False → repli heuristique."""
+    from agents.llm_discovery import LlmTriage
+
+    return {"available": LlmTriage().available}
 
 
 # ── approval records (interception audit trail) ──────────────────────────

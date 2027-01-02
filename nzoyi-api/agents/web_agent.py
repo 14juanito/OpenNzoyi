@@ -46,7 +46,8 @@ class WebAppAgent:
                   classes: list[str] | None = None, max_pages: int = 40,
                   live: bool = False, render: bool = False,
                   auth: dict | None = None, timeout: float = 10.0,
-                  learn: bool = True, fuzz: bool = False) -> dict[str, Any]:
+                  learn: bool = True, fuzz: bool = False,
+                  triage: bool = False) -> dict[str, Any]:
         host = _host_of(seed)
         decision = self.scope_gate.check(host)
         if not decision.allowed:
@@ -68,6 +69,11 @@ class WebAppAgent:
                                     send=self.send, classes=classes,
                                     scope_hosts=[host], max_pages=max_pages, rl=rl, fuzz=fuzz)
 
+        # Triage LLM optionnel (panel local) : annote + classe les candidats.
+        if triage:
+            from agents.llm_discovery import LlmTriage
+            result.findings = LlmTriage().triage_findings(result.findings)
+
         # Nœud fact « web » résumant la surface découverte.
         fact = self.graph.add_node(
             "fact",
@@ -88,7 +94,10 @@ class WebAppAgent:
                  "kind": wf.get("kind"), "detail": wf.get("detail"),
                  "owasp": wf.get("owasp"), "cwe": wf.get("cwe"),
                  "waf_bypassed": wf.get("waf_bypassed", False),
-                 "tactics": wf.get("tactics", []), "source": "web"},
+                 "tactics": wf.get("tactics", []), "source": "web",
+                 "llm_verdict": wf.get("llm_verdict"),
+                 "llm_confidence": wf.get("llm_confidence"),
+                 "llm_rationale": wf.get("llm_rationale")},
                 agent="web_agent",
             )
             self.graph.add_edge(fact.id, node.id, "proves")
