@@ -40,6 +40,13 @@ export default function ChatPage() {
     try {
       const reply = await api.sendMessage(active.id, text);
       setActive((a) => (a ? { ...a, messages: [...a.messages, reply] } : a));
+    } catch (e: any) {
+      const err: ChatMsg = {
+        role: "assistant",
+        text: `⚠ Le message n'a pas pu être envoyé (${e?.message || "erreur réseau"}). Vérifie que l'API (:8000) répond.`,
+        ts: new Date().toISOString(), source: "fallback",
+      };
+      setActive((a) => (a ? { ...a, messages: [...a.messages, err] } : a));
     } finally { setBusy(false); }
   }
 
@@ -125,6 +132,13 @@ export default function ChatPage() {
                   <div className={`max-w-[78%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm ${
                     m.role === "user" ? "bg-nzoyi-ink text-white" : "bg-nzoyi-bg text-nzoyi-ink"
                   }`}>
+                    {m.role === "assistant" && m.source && (
+                      <span className={`mb-1 block text-[10px] font-medium uppercase tracking-wide ${
+                        m.source === "llm" ? "text-nzoyi-success" : "text-nzoyi-slate"
+                      }`}>
+                        {m.source === "llm" ? "LLM" : "repli déterministe"}
+                      </span>
+                    )}
                     {m.text}
                   </div>
                 </div>

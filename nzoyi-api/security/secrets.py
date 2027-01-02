@@ -12,6 +12,7 @@ secrets exist but no key is available.
 from __future__ import annotations
 
 import base64
+import json
 import os
 import threading
 from dataclasses import dataclass, field
@@ -20,7 +21,9 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-_KEY_PATH = Path(os.environ.get("NZOYI_KEYS_DIR", "keys")) / "secret.key"
+_KEYS_DIR = Path(os.environ.get("NZOYI_KEYS_DIR", "keys"))
+_KEY_PATH = _KEYS_DIR / "secret.key"
+_STORE_PATH = _KEYS_DIR / "secrets.json"
 
 
 class SecretError(RuntimeError):
@@ -66,11 +69,54 @@ class SecretManager:
         self._store: dict[str, _Secret] = {}
         self._lock = threading.RLock()
         self._key: bytes | None = None
+        self._load_disk()
 
     def _aes(self) -> AESGCM:
         if self._key is None:
             self._key = _load_key()
         return AESGCM(self._key)
+
+    # ── persistance disque (blobs chiffrés) ──────────────────────────────
+    # Les secrets survivent à un redémarrage du process (reload uvicorn,
+    # nouveau worker) : seuls les blobs chiffrés touchent le disque, jamais
+    # les valeurs en clair. La clé AES reste dans keys/secret.key (0600).
+    def _load_disk(self) -> None:
+        try:
+            if not _STORE_PATH.is_file():
+                return
+            raw = json.loads(_STORE_PATH.read_text("utf-8"))
+        except Exception:  # noqa: BLE001 — jamais bloquer le démarrage
+            return
+        with self._lock:
+            for name, rec in (raw or {}).items():
+                try:
+                    self._store[name] = _Secret(
+                        name=name,
+                        blob=base64.b64decode(rec["blob"]),
+                        created_at=rec.get("created_at")
+                        or datetime.now(timezone.utc).isoformat(),
+                    )
+                except Exception:  # noqa: BLE001 — ignorer une entrée corrompue
+                    continue
+
+    def _save_disk(self) -> None:
+        with self._lock:
+            data = {
+                s.name: {"blob": base64.b64encode(s.blob).decode("ascii"),
+                         "created_at": s.created_at}
+                for s in self._store.values()
+            }
+        try:
+            _STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            tmp = _STORE_PATH.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(data), "utf-8")
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp, _STORE_PATH)
+        except OSError:
+            pass  # disque en lecture seule / tests : le store mémoire fait foi
 
     def set(self, name: str, value: str) -> dict[str, str]:
         aes = self._aes()
@@ -79,6 +125,7 @@ class SecretManager:
         with self._lock:
             s = _Secret(name=name, blob=nonce + ct)
             self._store[name] = s
+        self._save_disk()
         return {"name": name, "created_at": s.created_at}
 
     def get(self, name: str) -> str:
@@ -97,7 +144,10 @@ class SecretManager:
 
     def delete(self, name: str) -> bool:
         with self._lock:
-            return self._store.pop(name, None) is not None
+            removed = self._store.pop(name, None) is not None
+        if removed:
+            self._save_disk()
+        return removed
 
     def startup_check(self) -> None:
         """Refuse to run with encrypted secrets but no usable key."""

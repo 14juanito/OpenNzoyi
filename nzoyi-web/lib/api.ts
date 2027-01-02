@@ -58,7 +58,16 @@ export type GraphData = {
   edges: { source: string; target: string; relation: string }[];
 };
 
-export type ChatMsg = { role: "user" | "assistant"; text: string; ts: string };
+export type ChatMsg = { role: "user" | "assistant"; text: string; ts: string; source?: "llm" | "fallback" };
+
+export type LlmProvider = "anthropic" | "openai_compatible";
+export type LlmProfile = { id: string; name: string; provider: LlmProvider; model: string; base_url: string };
+export type LlmActive = {
+  provider: LlmProvider; model: string; base_url: string;
+  has_key: boolean; backend_ready: boolean; active_id?: string | null;
+};
+export type LlmProfilesResp = { profiles: LlmProfile[]; active_id: string | null; active: LlmActive };
+export type LlmTestResp = { ok: boolean; latency_ms?: number; sample?: string; error?: string };
 export type Conversation = {
   id: string; title: string; task_id?: string | null;
   created_at: string; messages: ChatMsg[];
@@ -237,6 +246,20 @@ export const api = {
     }).then(j<WebScanSummary>),
   webResult: (tid: string) =>
     fetch(`${API_URL}/api/tasks/${encodeURIComponent(tid)}/web`).then(j<WebResult>),
+
+  // panel LLM
+  llmProfiles: () => fetch(`${API_URL}/api/llm/profiles`).then(j<LlmProfilesResp>),
+  llmActive: () => fetch(`${API_URL}/api/llm/active`).then(j<LlmActive>),
+  createLlmProfile: (body: { name: string; provider: LlmProvider; model: string; base_url?: string; api_key?: string }) =>
+    fetch(`${API_URL}/api/llm/profiles`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(j<LlmProfile>),
+  activateLlmProfile: (id: string) =>
+    fetch(`${API_URL}/api/llm/profiles/${id}/activate`, { method: "POST" }).then(j<LlmActive>),
+  deleteLlmProfile: (id: string) =>
+    fetch(`${API_URL}/api/llm/profiles/${id}`, { method: "DELETE" }).then(j),
+  llmTest: () => fetch(`${API_URL}/api/llm/test`, { method: "POST" }).then(j<LlmTestResp>),
 
   // Active Directory
   adIngest: (tid: string, body: ADIngestBody) =>
