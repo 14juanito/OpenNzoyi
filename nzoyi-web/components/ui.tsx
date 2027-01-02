@@ -140,7 +140,13 @@ export function DayStrip({ days }: { days: DayMark[] }) {
       {days.map((d, i) => {
         const base = "flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold";
         if (d.state === "now")
-          return <span key={i} className={`${base} bg-nzoyi-ink text-nzoyi-orange`}>🔥</span>;
+          return (
+            <span key={i} className={`${base} bg-nzoyi-ink text-nzoyi-orange`}>
+              <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
+                <path d="M12 2s4 4 4 8a4 4 0 01-8 0c0-1 .5-2 .5-2S7 10 7 13a5 5 0 0010 0c0-5-5-11-5-11z" />
+              </svg>
+            </span>
+          );
         if (d.state === "ok")
           return (
             <span key={i} className={`${base} bg-white/90 text-nzoyi-ink`}>

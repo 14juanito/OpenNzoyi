@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { CircularGauge } from "@/components/ui";
+import { api, AttackCoverage } from "@/lib/api";
 
 type Item = { href: string; label: string; icon: string };
 
@@ -113,27 +115,49 @@ export function Sidebar() {
         </div>
       </nav>
 
-      {/* carte progression campagne */}
-      <div className="card p-4">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold">Progression</p>
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-nzoyi-orange/15 text-nzoyi-orange">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-3.5 w-3.5">
-              <path d="M12 2l2.4 7.4H22l-6 4.6 2.3 7.4-6.3-4.6-6.3 4.6L8 14 2 9.4h7.6z" strokeLinejoin="round" />
-            </svg>
-          </span>
-        </div>
-        <p className="mt-2 text-lg font-bold">Recon → Exploit</p>
-        <p className="text-xs text-nzoyi-slate">Couverture ATT&CK de la campagne</p>
-        <div className="mt-3 flex items-center gap-3">
-          <CircularGauge pct={68} size={48} stroke={6} />
-          <p className="text-xs text-nzoyi-slate">68 % des tactiques touchées · 4 restantes</p>
-        </div>
-      </div>
+      {/* carte progression campagne (données réelles) */}
+      <ProgressionCard />
 
       <button className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-nzoyi-slate transition hover:bg-nzoyi-bg hover:text-nzoyi-ink">
         <Icon name="logout" /> Déconnexion
       </button>
     </aside>
+  );
+}
+
+function ProgressionCard() {
+  const [cov, setCov] = useState<AttackCoverage | null>(null);
+  useEffect(() => { api.attackCoverage().then(setCov).catch(() => {}); }, []);
+
+  const total = cov?.techniques_total ?? 0;
+  const done = cov?.techniques_exercised ?? 0;
+  const pct = total ? (done / total) * 100 : 0;
+  const tactics = cov?.tactics?.length ?? 0;
+
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-semibold">Couverture ATT&CK</p>
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-nzoyi-orange/15 text-nzoyi-orange">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-3.5 w-3.5">
+            <path d="M12 12m-9 0a9 9 0 1018 0 9 9 0 10-18 0M12 12m-5 0a5 5 0 1010 0 5 5 0 10-10 0M12 12m-1 0a1 1 0 102 0 1 1 0 10-2 0"
+                  strokeLinejoin="round" />
+          </svg>
+        </span>
+      </div>
+      {total === 0 ? (
+        <>
+          <p className="mt-2 text-sm font-semibold text-nzoyi-slate">Aucune donnée</p>
+          <p className="text-xs text-nzoyi-slate">Lancez un audit pour mesurer la couverture.</p>
+        </>
+      ) : (
+        <div className="mt-3 flex items-center gap-3">
+          <CircularGauge pct={pct} size={48} stroke={6} label={<span className="text-xs font-bold">{Math.round(pct)}%</span>} />
+          <p className="text-xs text-nzoyi-slate">
+            {done}/{total} techniques · {tactics} tactique(s)
+          </p>
+        </div>
+      )}
+    </div>
   );
 }

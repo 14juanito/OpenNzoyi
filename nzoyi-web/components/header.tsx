@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { IconButton } from "@/components/ui";
 
 export function Header() {
   return (
@@ -24,20 +23,6 @@ export function Header() {
           </span>
           <span className="h-5 w-5 rounded-full bg-white" />
         </span>
-
-        {/* période */}
-        <span className="flex items-center gap-2 rounded-full border border-nzoyi-border bg-white px-3 py-1.5 text-sm text-nzoyi-ink">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4 text-nzoyi-slate">
-            <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" strokeLinecap="round" />
-          </svg>
-          7 derniers jours
-        </span>
-
-        <IconButton title="Exporter">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4">
-            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </IconButton>
 
         <Link href="/tasks/new"
               className="flex h-9 w-9 items-center justify-center rounded-full bg-nzoyi-ink text-white transition hover:brightness-110"

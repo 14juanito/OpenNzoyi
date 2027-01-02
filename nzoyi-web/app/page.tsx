@@ -68,7 +68,10 @@ export default function Dashboard() {
           <div className="relative overflow-hidden rounded-2xl bg-nzoyi-orange p-5 text-white shadow-sm">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-1 text-xs font-medium">
-                🔥 Série de runs
+                <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5">
+                  <path d="M12 2s4 4 4 8a4 4 0 01-8 0c0-1 .5-2 .5-2S7 10 7 13a5 5 0 0010 0c0-5-5-11-5-11z" />
+                </svg>
+                Série de runs
               </span>
               <Link href="/tasks" className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 transition hover:bg-white/30">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
@@ -79,7 +82,7 @@ export default function Dashboard() {
             <div className="mt-3 flex items-end gap-3">
               <span className="text-6xl font-bold leading-none">{streak}</span>
               <span className="pb-1 text-sm text-white/85">
-                runs réussis d'affilée<br />sur {done + running || 12} audits complétés
+                runs réussis d'affilée<br />sur {done} audit(s) terminé(s)
               </span>
             </div>
             <div className="mt-4">
@@ -118,7 +121,11 @@ export default function Dashboard() {
                 </span>
                 <div>
                   <p className="text-sm font-semibold leading-tight">Agent principal</p>
-                  <p className="text-xs text-nzoyi-slate">● En ligne · orchestrateur</p>
+                  <p className="flex items-center gap-1.5 text-xs text-nzoyi-slate">
+                    <span className={`inline-block h-2 w-2 rounded-full ${
+                      online === false ? "bg-nzoyi-danger" : online ? "bg-nzoyi-success" : "bg-nzoyi-slate"}`} />
+                    {online === false ? "Hors ligne — API injoignable" : "En ligne · orchestrateur"}
+                  </p>
                 </div>
               </div>
               <Link href="/chat" className="text-nzoyi-slate hover:text-nzoyi-ink">
@@ -175,7 +182,7 @@ export default function Dashboard() {
             </div>
 
             {view === "timeline" ? (
-              <PhaseTimeline active={tab} />
+              <PhaseTimeline active={tab} hasActivity={(tel?.total_steps ?? 0) > 0 || tasks.length > 0} />
             ) : (
               <RecentTasks tasks={tasks} />
             )}
@@ -185,27 +192,21 @@ export default function Dashboard() {
           <div className="card">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="font-semibold">Activité d'audit</h2>
-                <p className="text-xs text-nzoyi-slate">actions par jour · 7 derniers jours</p>
-              </div>
-              <div className="inline-flex rounded-full border border-nzoyi-border p-0.5 text-xs">
-                {["Semaine", "Mois", "Année"].map((v, i) => (
-                  <button key={v}
-                    className={`rounded-full px-3 py-1 font-medium transition ${
-                      i === 0 ? "bg-nzoyi-ink text-white" : "text-nzoyi-slate"}`}>{v}</button>
-                ))}
+                <h2 className="font-semibold">Activité d'exploration</h2>
+                <p className="text-xs text-nzoyi-slate">étapes réparties par tâche</p>
               </div>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-3xl font-bold">{tel ? tel.total_steps : "—"}</span>
-              <span className="text-xs text-nzoyi-slate">actions cette semaine</span>
+              <span className="text-xs text-nzoyi-slate">étapes au total · {tel?.tasks ?? 0} tâche(s)</span>
             </div>
-            <div className="mt-2">
-              <Sparkline data={series} highlight={maxDayIdx} />
-              <div className="mt-1 flex justify-between px-2 text-[11px] text-nzoyi-slate">
-                {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((d) => <span key={d}>{d}</span>)}
+            {tel && tel.total_steps > 0 ? (
+              <div className="mt-2">
+                <Sparkline data={series} highlight={maxDayIdx} />
               </div>
-            </div>
+            ) : (
+              <p className="mt-4 text-sm text-nzoyi-slate">Aucune activité — lancez un audit.</p>
+            )}
           </div>
         </div>
       </div>
@@ -225,37 +226,40 @@ function KPI({ dot, label, value }: { dot: string; label: string; value: string 
 }
 
 const PHASES = [
-  { key: "Recon", label: "Reconnaissance", t: "16:00" },
-  { key: "Exploitation", label: "Exploitation", t: "18:00" },
-  { key: "Évasion", label: "Évasion IDS", t: "19:30" },
+  { key: "Recon", label: "Reconnaissance" },
+  { key: "Exploitation", label: "Exploitation" },
+  { key: "Évasion", label: "Évasion IDS" },
 ];
 
-function PhaseTimeline({ active }: { active: string }) {
+function PhaseTimeline({ active, hasActivity }: { active: string; hasActivity: boolean }) {
+  if (!hasActivity)
+    return (
+      <div className="mt-5 rounded-xl border border-dashed border-nzoyi-border bg-nzoyi-bg/40 p-6 text-center">
+        <p className="text-sm text-nzoyi-slate">Aucune campagne active.</p>
+        <p className="mt-1 text-xs text-nzoyi-slate">Lancez un audit pour voir les phases du kill-chain.</p>
+      </div>
+    );
+  // Phases du kill-chain (réelles dans le pipeline NZOYI) ; pas d'horaires inventés.
   return (
     <div className="mt-5 rounded-xl border border-nzoyi-border bg-nzoyi-bg/40 p-4">
-      <div className="relative h-24">
-        <div className="absolute left-0 right-0 top-10 h-px bg-nzoyi-border" />
+      <div className="flex items-center gap-2">
         {PHASES.map((p, i) => {
-          const left = `${8 + i * 42}%`;
           const on = active === "Vue d'ensemble" || active === p.key;
           return (
-            <div key={p.key} className="absolute -translate-x-1/2" style={{ left, top: i % 2 ? 48 : 0 }}>
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium shadow-sm ${
+            <div key={p.key} className="flex flex-1 items-center gap-2">
+              <span className={`flex-1 rounded-full px-3 py-1.5 text-center text-xs font-medium shadow-sm ${
                 on ? "bg-nzoyi-ink text-white" : "bg-white text-nzoyi-slate"}`}>
                 {p.label}
               </span>
+              {i < PHASES.length - 1 && (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+                     className="h-4 w-4 shrink-0 text-nzoyi-slate">
+                  <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
             </div>
           );
         })}
-        <div className="absolute top-6 h-8 w-px bg-nzoyi-orange" style={{ left: "50%" }}>
-          <span className="absolute -top-6 -translate-x-1/2 whitespace-nowrap rounded-full bg-nzoyi-orange px-2 py-0.5 text-[11px] font-medium text-white">
-            Maintenant
-          </span>
-          <span className="absolute -bottom-1 -translate-x-1/2 h-2 w-2 rounded-full bg-nzoyi-orange" />
-        </div>
-      </div>
-      <div className="mt-1 flex justify-between px-1 text-[11px] text-nzoyi-slate">
-        {["16:00", "17:00", "18:00", "19:00", "20:00"].map((t) => <span key={t}>{t}</span>)}
       </div>
     </div>
   );
@@ -288,7 +292,7 @@ function buildSeries(tel: GlobalTelemetry | null): number[] {
     vals.forEach((v, i) => { out[i % 7] += v; });
     if (out.some((v) => v > 0)) return out;
   }
-  return [2, 4, 3, 6, 5, 3, 4]; // forme illustrative si aucune donnée
+  return [0, 0, 0, 0, 0, 0, 0]; // aucune donnée → plat (pas de forme inventée)
 }
 
 /* 7 dernières tâches → bande de série (done ✓, running 🔥, sinon à venir). */
