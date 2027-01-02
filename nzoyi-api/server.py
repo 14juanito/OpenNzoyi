@@ -719,6 +719,23 @@ async def web_scan(tid: str, payload: WebScanIn) -> dict[str, Any]:
     return {"task_id": tid, **result.summary()}
 
 
+@app.get("/api/ids/status")
+def ids_status() -> dict[str, Any]:
+    """Capteur IDS actif (Suricata/Zeek/Snort) alimentant le signal RL réel.
+
+    kind 'none' = aucun capteur configuré → le RL apprend sur le prior heuristique
+    (aucune alerte inventée). Configurer NZOYI_IDS_KIND + NZOYI_IDS_LOG."""
+    from ids import IDS
+
+    sensor = IDS.get()
+    return {
+        "kind": sensor.kind,
+        "active": sensor.kind != "none",
+        "attacker_ip": IDS.attacker_ip(),
+        "target_ip": IDS.target_ip_override(),
+    }
+
+
 @app.get("/api/web/waf-policy")
 def web_waf_policy() -> dict[str, Any]:
     """Learned WAF-evasion policy (tactics that beat each WAF per vuln class).

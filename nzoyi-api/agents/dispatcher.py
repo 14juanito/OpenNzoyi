@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ipaddress
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,12 +38,14 @@ from knowledge.tool_signatures import attack_techniques
 from agents.chain_reasoner import suggest as chain_suggest
 from agents.workers.agents import agent_for
 from enrichment.cve import GLOBAL_ENRICHER
+from ids import IDS
 from tools.registry import ToolRegistry
 
 _CORE_DIR = Path(__file__).resolve().parent.parent.parent / "nzoyi-core"
 if str(_CORE_DIR) not in sys.path:
     sys.path.insert(0, str(_CORE_DIR))
 from evasion.action import action_hash, enumerate_action_hashes  # noqa: E402
+from evasion.state import bucket_alerts  # noqa: E402
 
 
 @dataclass
@@ -106,6 +109,28 @@ class Dispatcher:
         # Anti-polling / failure-loop detector (per task).
         self.loop_guard = LoopGuard()
 
+    def _dst_ip(self, target: str) -> str | None:
+        """IP cible pour corréler les alertes IDS (override env, sinon l'hôte s'il
+        est déjà une IP littérale ; un hostname → None = pas de filtre dst)."""
+        override = IDS.target_ip_override()
+        if override:
+            return override
+        host = host_of(target)
+        try:
+            ipaddress.ip_address(host)
+            return host
+        except ValueError:
+            return None
+
+    def _ids_count(self, target: str, start_ts: float, end_ts: float) -> int:
+        """Nombre d'alertes IDS réelles sur [start, end] pour le flux attaquant→cible.
+        Sans capteur configuré (NullSensor) : 0 — aucune alerte inventée."""
+        try:
+            return len(IDS.get().alerts_in_window(
+                start_ts, end_ts, src=IDS.attacker_ip(), dst=self._dst_ip(target)))
+        except Exception:
+            return 0
+
     def _state(self, target: str, phase: str) -> dict[str, str]:
         host = host_of(target)
         os_guess = "linux"
@@ -121,11 +146,14 @@ class Dispatcher:
                 ).lower():
                     os_guess = "windows"
         ports_bucket = "0-3" if n_ports <= 3 else ("4-10" if n_ports <= 10 else "11+")
+        # État perçu : fenêtre glissante de 5 min d'alertes IDS réelles (sinon "0").
+        now = time.time()
+        alert_bucket = bucket_alerts(self._ids_count(target, now - 300.0, now))
         return {
             "target_os": os_guess,
             "open_ports_bucket": ports_bucket,
             "privilege_level": "user",
-            "alert_count_5min": "0",
+            "alert_count_5min": alert_bucket,
             "sdn_flow_blocks": "0",
             "phase": phase,
         }
@@ -208,10 +236,18 @@ class Dispatcher:
                 oast_token, oast_url = self.oast.probe(
                     {"phase": intent.phase, "target": intent.target, "tool": tool.name})
                 run_kwargs["oast_url"] = oast_url
+            t0 = time.time()
             result = await tool.run(
                 intent.target, timing=decision["timing"], frag=decision["frag"],
                 delay=last_delay, **run_kwargs,
             )
+            t1 = time.time()
+            # Signal IDS RÉEL : alertes déclenchées par CETTE action → récompense.
+            # N'écrase pas une valeur déjà fournie par l'outil ; 0 si pas de capteur.
+            if not result.skipped and not result.alerts_generated:
+                n_alerts = self._ids_count(intent.target, t0, t1)
+                if n_alerts:
+                    result.alerts_generated = n_alerts
             oast_confirmed = bool(oast_token and self.oast.confirm(oast_token))
             f, fi, gain = self._write_back(
                 intent, tool.name, result,
