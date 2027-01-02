@@ -69,6 +69,7 @@ async def scan(
     rl: Any = None,
     fuzz: bool = False,
     llm_surface: bool = False,
+    exposure: bool = False,
 ) -> WebScan:
     """Lance un scan web.
 
@@ -113,7 +114,13 @@ async def scan(
         llm_res = await LlmSurfaceScanner(send=send, fetch=fetch).scan(sm, seed)
         llm_findings = llm_res.to_findings()
 
-    findings = passive + dast.to_findings() + fuzz_findings + llm_findings
+    exp_findings: list[dict[str, Any]] = []
+    if exposure and (fetch is not None or sm is not None):
+        from web.exposure import ExposureScanner
+        exp_res = await ExposureScanner(fetch=fetch).scan(seed, sitemap=sm)
+        exp_findings = exp_res.to_findings()
+
+    findings = passive + dast.to_findings() + fuzz_findings + llm_findings + exp_findings
     return WebScan(seed=seed, sitemap=sm, waf=waf, passive_findings=passive,
                    dast=dast, findings=findings)
 

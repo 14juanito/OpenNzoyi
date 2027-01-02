@@ -47,7 +47,8 @@ class WebAppAgent:
                   live: bool = False, render: bool = False,
                   auth: dict | None = None, timeout: float = 10.0,
                   learn: bool = True, fuzz: bool = False,
-                  triage: bool = False, llm_surface: bool = False) -> dict[str, Any]:
+                  triage: bool = False, llm_surface: bool = False,
+                  exposure: bool = False) -> dict[str, Any]:
         host = _host_of(seed)
         decision = self.scope_gate.check(host)
         if not decision.allowed:
@@ -64,12 +65,12 @@ class WebAppAgent:
             async with LiveSession([host], render=render, auth=auth, timeout=timeout) as (fetch, send):
                 result = await web_scan(seed, fetch=fetch, send=send, classes=classes,
                                         scope_hosts=[host], max_pages=max_pages, rl=rl,
-                                        fuzz=fuzz, llm_surface=llm_surface)
+                                        fuzz=fuzz, llm_surface=llm_surface, exposure=exposure)
         else:
             result = await web_scan(seed, responses=responses, fetch=self.fetch,
                                     send=self.send, classes=classes,
                                     scope_hosts=[host], max_pages=max_pages, rl=rl,
-                                    fuzz=fuzz, llm_surface=llm_surface)
+                                    fuzz=fuzz, llm_surface=llm_surface, exposure=exposure)
 
         # Triage LLM optionnel (panel local) : annote + classe les candidats.
         if triage:
