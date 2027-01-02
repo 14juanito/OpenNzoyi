@@ -43,7 +43,7 @@ export default function ChatPage() {
     } catch (e: any) {
       const err: ChatMsg = {
         role: "assistant",
-        text: `⚠ Le message n'a pas pu être envoyé (${e?.message || "erreur réseau"}). Vérifie que l'API (:8000) répond.`,
+        text: `Le message n'a pas pu être envoyé (${e?.message || "erreur réseau"}). Vérifie que l'API (:8000) répond.`,
         ts: new Date().toISOString(), source: "fallback",
       };
       setActive((a) => (a ? { ...a, messages: [...a.messages, err] } : a));

@@ -1190,12 +1190,51 @@ def llm_active() -> dict[str, Any]:
     return _llm_active_view()
 
 
+def _llm_preflight() -> dict[str, Any] | None:
+    """Pré-diagnostic sûr (openai_compatible) : endpoint joignable ? modèle présent ?
+
+    N'utilise jamais la clé (GET /models en clair). Renvoie un dict d'échec
+    explicite, ou None si tout est bon (→ on tente l'appel réel).
+    """
+    view = _llm_active_view()
+    if view["provider"] != "openai_compatible":
+        return None
+    base = (view.get("base_url") or "").rstrip("/")
+    model = view.get("model") or ""
+    if not base:
+        return {"ok": False, "error": "base_url manquante",
+                "hint": "Renseigne la Base URL (ex. http://127.0.0.1:11434/v1)."}
+    try:
+        import httpx
+        r = httpx.get(f"{base}/models", timeout=5.0)
+    except Exception:  # noqa: BLE001 — connexion impossible
+        return {"ok": False, "error": f"endpoint injoignable ({base})",
+                "hint": "Le serveur de modèles est-il lancé ? (ollama ps) "
+                        "Base URL et port corrects ?"}
+    if r.status_code >= 400:
+        return {"ok": False, "error": f"endpoint répond {r.status_code}",
+                "hint": "Vérifie que l'URL se termine par /v1."}
+    try:
+        ids = [m.get("id") for m in (r.json().get("data") or [])]
+    except Exception:  # noqa: BLE001
+        ids = []
+    if model and ids and model not in ids:
+        return {"ok": False, "error": f"modèle introuvable : « {model} »",
+                "hint": "Doit matcher exactement un modèle servi. "
+                        f"Disponibles : {', '.join(ids[:8]) or '—'}"}
+    return None
+
+
 @app.post("/api/llm/test")
 def llm_test() -> dict[str, Any]:
-    """Petit appel réel au backend actif — prouve que le LLM répond."""
+    """Teste le backend actif : pré-diagnostic sûr puis petit appel réel."""
+    pre = _llm_preflight()
+    if pre is not None:
+        return pre
     backend = _strategic_backend()
     if backend is None:
-        return {"ok": False, "error": "aucun backend (provider/clé manquants)"}
+        return {"ok": False, "error": "aucun backend (provider/clé manquants)",
+                "hint": "Enregistre et active un profil d'abord."}
     import time as _time
     t0 = _time.perf_counter()
     try:
@@ -1205,9 +1244,12 @@ def llm_test() -> dict[str, Any]:
         )
         dt = int((_time.perf_counter() - t0) * 1000)
         return {"ok": True, "latency_ms": dt, "sample": (out or "").strip()[:120]}
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — détail (clé possible) loggé côté backend
         dt = int((_time.perf_counter() - t0) * 1000)
-        return {"ok": False, "latency_ms": dt, "error": str(exc)[:200]}
+        return {"ok": False, "latency_ms": dt,
+                "error": "l'appel au modèle a échoué",
+                "hint": "Modèle chargé ? Voir les logs de l'API "
+                        "(« Appel OpenAI-compatible échoué ») pour le détail."}
 
 
 @app.get("/api/llm/rotation")

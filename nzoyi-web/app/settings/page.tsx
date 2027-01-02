@@ -133,6 +133,16 @@ function LlmSection() {
           </span>
         )}
       </div>
+      {test && !test.ok && test.hint && (
+        <p className="mt-2 flex items-start gap-2 rounded-lg border border-nzoyi-amber/40 bg-nzoyi-amber/10 px-3 py-2 text-xs text-nzoyi-ink">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+               className="mt-0.5 h-4 w-4 shrink-0 text-nzoyi-amber">
+            <path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0012 2z"
+                  strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span>{test.hint}</span>
+        </p>
+      )}
 
       {profiles.length > 0 && (
         <ul className="mt-4 divide-y divide-nzoyi-border/60">

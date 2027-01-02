@@ -67,7 +67,7 @@ export type LlmActive = {
   has_key: boolean; backend_ready: boolean; active_id?: string | null;
 };
 export type LlmProfilesResp = { profiles: LlmProfile[]; active_id: string | null; active: LlmActive };
-export type LlmTestResp = { ok: boolean; latency_ms?: number; sample?: string; error?: string };
+export type LlmTestResp = { ok: boolean; latency_ms?: number; sample?: string; error?: string; hint?: string };
 export type Conversation = {
   id: string; title: string; task_id?: string | null;
   created_at: string; messages: ChatMsg[];
