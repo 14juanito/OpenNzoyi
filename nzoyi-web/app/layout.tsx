@@ -6,6 +6,7 @@ import { Header } from "@/components/header";
 export const metadata: Metadata = {
   title: "OpenNzoyi — Audit autonome",
   description: "Système multi-agents d'audit de sécurité autonome",
+  icons: { icon: "/openzoyi-bee.png", shortcut: "/openzoyi-bee.png", apple: "/openzoyi-bee.png" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

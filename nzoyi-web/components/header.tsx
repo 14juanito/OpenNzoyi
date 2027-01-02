@@ -6,7 +6,13 @@ import { IconButton } from "@/components/ui";
 export function Header() {
   return (
     <header className="flex items-center justify-between gap-4 px-6 pt-5">
-      <p className="text-sm text-nzoyi-slate">Voici l'état de vos audits</p>
+      <div className="flex items-center gap-2">
+        <Link href="/" className="flex items-center gap-2 md:hidden">
+          <img src="/openzoyi-bee.png" alt="NZOYI" className="h-7 w-7 object-contain" />
+          <img src="/openzoyi-wordmark.png" alt="NZOYI" className="h-4 w-auto object-contain" />
+        </Link>
+        <p className="hidden text-sm text-nzoyi-slate md:block">Voici l'état de vos audits</p>
+      </div>
 
       <div className="flex items-center gap-2">
         {/* bascule de thème (visuel) */}

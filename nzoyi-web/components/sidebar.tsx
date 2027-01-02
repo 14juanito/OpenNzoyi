@@ -72,10 +72,16 @@ export function Sidebar() {
     href === "/" ? pathname === "/" : pathname.startsWith(href);
   return (
     <aside className="hidden w-64 shrink-0 flex-col gap-4 bg-nzoyi-bg p-4 md:flex">
+      {/* marque NZOYI */}
+      <Link href="/" className="flex items-center gap-2 px-1 pt-1">
+        <img src="/openzoyi-bee.png" alt="NZOYI" className="h-8 w-8 object-contain" />
+        <img src="/openzoyi-wordmark.png" alt="NZOYI" className="h-5 w-auto object-contain" />
+      </Link>
+
       {/* carte profil / campagne */}
       <div className="card flex items-center gap-3 p-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-nzoyi-ink text-sm font-bold text-nzoyi-orange">
-          NZ
+        <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-nzoyi-ink">
+          <img src="/openzoyi-bee.png" alt="" className="h-8 w-8 object-contain" />
         </span>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">Opérateur</p>
